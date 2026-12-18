@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutId="reload_fresh"
+        android:shortcutLongLabel="@string/shortcut_reload_long"
+        android:shortcutShortLabel="@string/shortcut_reload_short">
+        <intent
+            android:action="dev.antigravity.shell.ACTION_RELOAD_FRESH"
+            android:targetClass="dev.antigravity.shell.MainActivity"
+            android:targetPackage="dev.antigravity.shell" />
+    </shortcut>
+</shortcuts>

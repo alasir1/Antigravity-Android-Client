@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest an improvement or Android capability for the shell
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do on Android that is currently difficult or missing?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you'd like it to behave.
+    validations:
+      required: true

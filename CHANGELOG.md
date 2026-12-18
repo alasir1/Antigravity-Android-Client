@@ -1,0 +1,68 @@
+# Changelog
+
+## 1.4.1 (versionCode 9)
+- **Fix (black screen on cold launch):** removed `OFF_SCREEN_PRERASTER` and experimental `SPECULATIVE_LOADING` (which could leave WebView's initial hardware compositor tiles blank over a black background until the window resized/rotated — verified on emulator via `uiautomator` + pixel sampling where the full DOM was loaded beneath a solid `#000000` canvas). Added `kickWebViewDraw()` on splash exit, `onPageCommitVisible`, `onPageFinished`, and `onResume()`, plus `webView.onResume()` when returning to the foreground.
+
+## 1.4.0 (versionCode 8)
+- **Redesigned launcher & splash icon:** replaced the flat placeholder triangle with an original sculpted aurora ribbon arch + levitating zero-G core orb, specular crown highlight, ambient halos, deep midnight nebula backdrop with subtle orbital ring and star flecks, and a dedicated single-tone `ic_launcher_monochrome.xml` silhouette for Android 13–17 Material You themed icons.
+
+## 1.3.3 (versionCode 7)
+- **Fix (found on emulator):** retrying from the offline screen now keeps the dark recovery overlay up (with the accent loading bar gliding above it) until the real HTTPS page actually commits, eliminating the brief flash of Chromium's built-in "Webpage not available" error page.
+- **Fix:** added an 800 ms settle delay and debounce to automatic retry on network reconnect so DNS is ready before retrying.
+
+## 1.3.2 (versionCode 6)
+- **Fix (found on emulator):** the offline/SSL recovery screen now recalculates its centered `360dp` column padding via `OnLayoutChangeListener` on rotation, split-screen, or foldable resize, instead of locking to the launch width.
+- **Hardening:** `blob:` exports now reject files larger than 256 MB before calling `blob.arrayBuffer()` (preventing renderer OOMs on oversized exports), marked `BlobTransfer.stream` `@Volatile`, and guarded `request.origin` against nulls on older WebViews.
+- **Verified live on Android 16 emulator (`WebView 128.0.6613.88`):** cold launch, Google OAuth sign-in screen (no embedded-WebView block), loading progress bar, offline recovery screen (portrait + landscape), auto-retry on network restore, launcher shortcut registration (`reload_fresh`), and landscape rotation with zero crashes.
+
+## 1.3.1 (versionCode 5)
+- **Security:** microphone access (voice input) is now granted only to the app's own HTTPS origin (`antigravity.google.com` and its subdomains). Previously any page loaded in the shell, including popups and embedded third-party frames, could be granted the mic once the app held `RECORD_AUDIO`. Covered by a new unit test (`isTrustedMediaOrigin`, 13 tests total).
+- **Fix:** a `target="_blank"` / `window.open` link to an external site no longer leaves a blank full-screen popup behind; the link is handed to the system browser and the empty popup is closed. OAuth popups (Google/GitHub) are unaffected and stay in-app.
+
+## 1.3.0 (versionCode 4)
+- Added in-page export support: `blob:` downloads are streamed out of the page in base64 chunks via `evaluateJavascript` and saved natively, and `data:` URLs are decoded in Kotlin (no longer rejected as unsupported).
+- Exports land in public `Downloads` with collision-safe filenames and MIME-aware default names: MediaStore `Downloads` on Android 10+ (zero storage permission) and the legacy Downloads directory + media scan on Android 8.0–9.0 (after `WRITE_EXTERNAL_STORAGE`).
+- Added automatic retry when the default network becomes available while the offline screen is showing (SSL failures still require an explicit Retry).
+- Added hardware-keyboard shortcuts: `Ctrl/Cmd+R` or `F5` reload, `Ctrl/Cmd+Shift+R` clears cache and reloads, and `Alt+←`/`Alt+→` navigate history.
+- Added dark-themed native JS dialogs (`alert`, `confirm`, `prompt`, `beforeunload`) using the page host as the title, replacing WebView's default dialogs.
+- Hardened external link handling: `CATEGORY_BROWSABLE` on all outbound `ACTION_VIEW` intents, blocked `file:`/`content:`/`javascript:`/`about:` navigation, safe `intent://` fallbacks, and **Open in browser** now shows a browser chooser that excludes this shell (via `<queries>` package visibility).
+- File chooser now honors `MODE_OPEN_MULTIPLE` (`EXTRA_ALLOW_MULTIPLE`), and file-upload callbacks are cleaned up on renderer or activity teardown.
+- Fixed WebView state restore falling back to the last secure URL when `restoreState()` returns no history after process death.
+- Popups now fill the window with transparent system bars/light icons, are tracked and dismissed cleanly on activity destruction, and cancel any in-flight blob export from the popup.
+- Fullscreen video/custom views keep the screen on; WebView pauses/resumes with the activity lifecycle; debug builds enable `chrome://inspect` WebView debugging.
+- Extracted pure helpers (`ShellHelpers.kt`) with 12 JVM unit tests (`testDebugUnitTest`); CI now runs tests on push/PR and works even when `gradlew` loses its executable bit.
+- Switched base theme to `Theme.AppCompat.NoActionBar` so dialogs and widgets stay dark regardless of system light/dark mode.
+- UI/UX polish pass (no persistent chrome — the shell stays fullscreen while you work):
+  - Redesigned offline/SSL screen: circular emblem badge (cloud-off or lock icon), distinct copy for connectivity, generic load, and SSL failures, a muted monospace error-code caption, a centered max-360dp column that scrolls cleanly in landscape or with large font scales, and full-width 52dp pill buttons (accent gradient primary, outlined secondary) with a soft fade-and-rise entrance.
+  - Loading bar is now 3dp with a subtle track and blue gradient, animates progress smoothly (`setProgress(progress, true)`), and fades in/out instead of popping.
+  - Splash screen holds until the first content commit (1.2s max) and exits with a fade/zoom, so the brand mark is visible at launch and the shell is pure content afterwards.
+  - Custom rounded dark surface for JS dialogs (`bg_dialog.xml`) with matching accent controls; popup windows fade in/out; accent-tinted overscroll edge effect; `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`/`SHORT_EDGES` for true edge-to-edge across orientations.
+  - Pressing Back while the error screen is visible hides it immediately before navigating history; error screen auto-retry ignores taps after dismissal; fullscreen transitions fade in.
+- Added dark-themed pull-to-refresh (`SwipeRefreshLayout`) to reconnect after the controlled computer wakes/unlocks; spinner auto-stops on finish/error and is disabled while in fullscreen.
+- Foreground resume now retries a visible non-SSL recovery screen once when connectivity is available; WebView JS timers are no longer paused with the activity so live sessions can keep heartbeating through brief screen-off (cookies still flush on pause).
+- Clarified remote-host limits in README/CHANGELOG and added the awake-and-unlocked reminder to the generic load-failure message; the shell cannot bypass a host lock screen or wake a sleeping/hibernated computer.
+
+## 1.2.0 (versionCode 3)
+- Added explicit `network_security_config.xml` enforcing HTTPS-only (`cleartextTrafficPermitted="false"`) with system CAs.
+- Added launcher app shortcut **Reload fresh** (clears WebView cache and reloads).
+- Added `onRenderProcessGone` recovery so low-memory renderer kills recreate the WebView instead of crashing the app.
+- Added thin accent loading progress bar at the top edge (`onProgressChanged`).
+- Added fullscreen custom view support (`onShowCustomView` / `onHideCustomView`) with immersive system bars and back-to-exit.
+- Added safe `intent://` link handling (clears `component`/`selector`, enforces `CATEGORY_BROWSABLE`, falls back to `browser_fallback_url`).
+- Added safe main-frame SSL error recovery (`handler.cancel()` + dedicated error message) and **Open in browser** secondary action on the offline screen.
+- Styled offline recovery buttons with Material-style dark/accent rounded pill ripples (`48dp` minimum touch targets) and extracted all UI strings to `strings.xml`.
+- Added `data_extraction_rules.xml` and `backup_rules.xml` excluding session/cookie data from cloud backups and device transfers.
+- Moved adaptive icon XMLs from `mipmap-anydpi-v26/` to `mipmap-anydpi/` (`minSdk = 26`), set explicit `android:autoVerify="false"`, and marked `tools:targetApi="tiramisu"` for `enableOnBackInvokedCallback`.
+- Removed deprecated/restricted `REQUESTED_WITH_HEADER_ALLOW_LIST` call (`webkit:1.18.0` restricts it to the library group) and opted into `SPECULATIVE_LOADING` cleanly; wrapped optional WebKit calls in `runCatching`.
+
+## 1.1.0 (versionCode 2)
+- Upgraded to `compileSdk = 37` and `targetSdk = 37` (Android 17) while retaining `minSdk = 26` (Android 8.0 Oreo).
+- Updated AndroidX libraries (`core-ktx:1.20.0`, `core-splashscreen:1.2.0`, `activity-ktx:1.13.1`, `appcompat:1.8.0`, `webkit:1.18.0`).
+- Added native dark Splash Screen (`Theme.AntigravityShell.Starting`).
+- Added dynamic predictive back gesture (`android:enableOnBackInvokedCallback="true"` + `ComponentDialog` popups).
+- Added `displayCutout()` inset handling and disabled forced nav bar contrast scrim on Android 10+.
+- Added API 26–28 runtime `WRITE_EXTERNAL_STORAGE` guard for `DownloadManager`.
+- Added offline recovery overlay and feature-gated WebKit enhancements (`BACK_FORWARD_CACHE`, `SPECULATIVE_LOADING`, `HYPERLINK_CONTEXT_MENU_ITEMS`, `OFF_SCREEN_PRERASTER`, `SAFE_BROWSING_ENABLE`, `REQUESTED_WITH_HEADER_ALLOW_LIST`).
+
+## 1.0.0 (versionCode 1)
+- Initial native WebView shell for `https://antigravity.google.com/` with UA/`Sec-CH-UA` alignment, OAuth popup dialogs, file uploads, voice input, downloads, adaptive/monochrome icons, and GitHub Actions CI.

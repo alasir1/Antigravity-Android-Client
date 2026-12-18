@@ -1,0 +1,38 @@
+<resources>
+    <style name="Theme.AntigravityShell" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0B0D12</item>
+        <item name="android:colorBackground">#0B0D12</item>
+        <item name="colorPrimary">#6EA8FE</item>
+        <item name="colorPrimaryDark">#0B0D12</item>
+        <item name="colorAccent">#6EA8FE</item>
+        <item name="colorControlNormal">#9AA5B8</item>
+        <item name="colorControlActivated">#6EA8FE</item>
+        <item name="android:textColorPrimary">#E8ECF4</item>
+        <item name="android:textColorSecondary">#9AA5B8</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorEdgeEffect">#6EA8FE</item>
+        <item name="alertDialogTheme">@style/Theme.AntigravityShell.Dialog</item>
+        <item name="android:alertDialogTheme">@style/Theme.AntigravityShell.Dialog</item>
+    </style>
+
+    <style name="Theme.AntigravityShell.Dialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">#6EA8FE</item>
+        <item name="colorControlNormal">#9AA5B8</item>
+        <item name="colorControlActivated">#6EA8FE</item>
+        <item name="android:textColorPrimary">#E8ECF4</item>
+        <item name="android:textColorSecondary">#9AA5B8</item>
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:backgroundDimAmount">0.62</item>
+    </style>
+
+    <style name="Animation.AntigravityShell.Popup" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/popup_enter</item>
+        <item name="android:windowExitAnimation">@anim/popup_exit</item>
+    </style>
+
+    <style name="Theme.AntigravityShell.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0B0D12</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.AntigravityShell</item>
+    </style>
+</resources>

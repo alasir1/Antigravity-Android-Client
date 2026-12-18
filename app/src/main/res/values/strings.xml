@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Antigravity</string>
+    <string name="offline_title">No connection</string>
+    <string name="offline_message">Check your internet connection and try again.</string>
+    <string name="offline_title_generic">Couldn\'t load page</string>
+    <string name="offline_message_generic">Something went wrong while loading this page. Try again, and if you\'re connecting to a computer, make sure it\'s awake and unlocked.</string>
+    <string name="offline_ssl_title">Connection isn\'t secure</string>
+    <string name="offline_ssl_message">A secure connection couldn\'t be verified. Check your date, time, and network, then try again.</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_open_in_browser">Open in browser</string>
+    <string name="action_leave">Leave</string>
+    <string name="action_stay">Stay</string>
+    <string name="dialog_leave_page">Leave this page? Changes you may have made won\'t be saved.</string>
+    <string name="msg_no_app_for_link">No app available to open link</string>
+    <string name="msg_no_browser_available">No browser app available</string>
+    <string name="msg_unsupported_link">This link can\'t be opened</string>
+    <string name="msg_storage_permission_required">Storage permission required to download files</string>
+    <string name="msg_downloading">Downloading %1$s</string>
+    <string name="msg_download_failed">Download failed to start</string>
+    <string name="msg_download_unsupported">This download type is not supported</string>
+    <string name="msg_saving_file">Saving %1$s…</string>
+    <string name="msg_saved_to_downloads">Saved to Downloads/%1$s</string>
+    <string name="msg_export_failed">Could not save file</string>
+    <string name="msg_export_too_large">File is too large to save</string>
+    <string name="msg_export_in_progress">Another export is still in progress</string>
+    <string name="msg_renderer_recovered">Display engine restarted - reloading.</string>
+    <string name="shortcut_reload_short">Reload fresh</string>
+    <string name="shortcut_reload_long">Clear cache and reload</string>
+    <string name="cd_page_loading">Loading page</string>
+</resources>

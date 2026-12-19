@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-rc.3 (versionCode 12)
+- **Origin-scoped Hide web header:** `applyHeaderHider()` now injects CSS/`MutationObserver` strictly on `https://antigravity.google.com` (and subdomains) via `ShellHelpers.isTrustedMediaOrigin`, never inside Google or GitHub OAuth pages. Disabling still reverts anywhere it may have been injected.
+- **Live system theme repaint:** added `onConfigurationChanged()` triggering `kickWebViewDraw()` so switching Android Light ↔ Dark mode updates WebView content immediately without Activity recreation.
+- **CI modernization & green smoke tests:** includes the Linux verification-metadata fixes (`kotlinx-coroutines-bom` 1.8.0 POM, `junit-bom` 5.9.2 module) and upgrades all GitHub Actions across all 3 workflows to verified Node 24-native commit SHAs (`actions/checkout` `v7.0.1`, `actions/setup-java` `v6.3.0`, `gradle/actions` `v6.5.0`, `actions/upload-artifact` `v7.0.2`).
+- **Includes** system light/dark theme following (`android:isLightTheme` via `values/` and `values-night/`) introduced after `rc.2`.
+
 ## 1.5.0-rc.2 (versionCode 11)
 - **Navigation guard — fixes intermittent stray Chrome Custom Tabs during sessions:**
   - New gesture-aware `ShellHelpers.decideNavigation` routing policy for `shouldOverrideUrlLoading`: Custom Tabs now open only for **user-tapped main-frame links**, tapped popup links, and explicit actions.

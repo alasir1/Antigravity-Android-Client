@@ -15,11 +15,11 @@ A lightweight, privacy-first, unofficial native Android client for [`https://ant
 
 ## Download & Install
 
-1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.2`).
-2. Download `Antigravity-Android-Client-v1.5.0-rc.2.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
+1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.3`).
+2. Download `Antigravity-Android-Client-v1.5.0-rc.3.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
 3. Sideload it on your Android device (allow *Install unknown apps* when prompted) or install via ADB:
    ```bash
-   adb install -r Antigravity-Android-Client-v1.5.0-rc.2.apk
+   adb install -r Antigravity-Android-Client-v1.5.0-rc.3.apk
    ```
 4. *(Optional)* Verify integrity against the attached `.sha256` checksum file.
 

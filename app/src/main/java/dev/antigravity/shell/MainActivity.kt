@@ -17,6 +17,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -1495,7 +1496,7 @@ class MainActivity : AppCompatActivity() {
                     if (!mainFrameLoadFailed && url != null && url.startsWith("https://")) {
                         hideOfflineOverlay()
                     }
-                    applyHeaderHider(view)
+                    applyHeaderHider(view, url)
                     kickWebViewDraw()
                 }
             }
@@ -1510,7 +1511,7 @@ class MainActivity : AppCompatActivity() {
                     setProgressBarVisible(false)
                     updateBackCallbackState()
                     updateDynamicShortcuts()
-                    applyHeaderHider(view)
+                    applyHeaderHider(view, url)
                     kickWebViewDraw()
                 } else {
                     onBackStateChanged?.invoke()
@@ -2479,8 +2480,15 @@ class MainActivity : AppCompatActivity() {
      * (`.app-brand` / header ancestor). Re-applies through a MutationObserver so SPA re-renders
      * stay hidden; disabling restores the original page immediately.
      */
-    private fun applyHeaderHider(target: WebView) {
-        runCatching { target.evaluateJavascript(buildHeaderHiderScript(hideWebHeaderEnabled), null) }
+    private fun applyHeaderHider(target: WebView, pageUrl: String? = target.url) {
+        // When enabling, only inject into Antigravity's own HTTPS origin — never into Google/GitHub OAuth pages.
+        val enabledHere = if (hideWebHeaderEnabled) {
+            val uri = pageUrl?.let { runCatching { it.toUri() }.getOrNull() }
+            uri != null && ShellHelpers.isTrustedMediaOrigin(uri.scheme, uri.host)
+        } else {
+            false
+        }
+        runCatching { target.evaluateJavascript(buildHeaderHiderScript(enabledHere), null) }
     }
 
     private fun applyHeaderHiderToAllWebViews() {
@@ -4929,6 +4937,12 @@ class MainActivity : AppCompatActivity() {
             val capabilities = connectivity.getNetworkCapabilities(network) ?: return@runCatching false
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }.getOrDefault(false)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Redraw so live system Light/Dark changes repaint WebView content immediately without Activity recreation
+        kickWebViewDraw()
     }
 
     override fun onPause() {

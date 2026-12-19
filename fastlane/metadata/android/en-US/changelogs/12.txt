@@ -1,0 +1,4 @@
+v1.5.0-rc.3 (versionCode 12)
+- Includes system light/dark web theme tracking (Appearance > Theme > System now follows Android's setting while keeping shell chrome dark) with immediate repaint on live theme changes.
+- Security/hygiene: Hide web header CSS injection now runs strictly on https://antigravity.google.com (and subdomains), never inside Google or GitHub OAuth pages.
+- CI & supply chain: all 3 workflows (Build APK + Reproducibility, Gradle Wrapper Validation, Android UI Smoke Tests) are green on Linux CI and upgraded to Node 24-native action releases (checkout v7.0.1, setup-java v6.3.0, gradle/actions v6.5.0, upload-artifact v7.0.2).

@@ -1,0 +1,6 @@
+v1.5.0-rc.1 (versionCode 10)
+- Verified in-app update install: parses GitHub release assets, downloads APK + SHA-256 checksum, verifies hash, package, versionCode and signing cert, then opens the system installer.
+- Chrome-free Settings sheet: Desktop site, Keep screen on, AMOLED black, Text zoom, Share page, Open in browser, App lock with grace period + Lock now, Microphone access reset, Clear site data (re-auth when locked), Diagnostics & bug report, Clear diagnostic logs, and Check for updates.
+- App lock grace period (Immediately / 30s / 2m / 5m), screen-off lock, and less intrusive re-auth for camera/file-picker flows.
+- Find in page (Ctrl/Cmd+F), dynamic launcher shortcuts (Share page, Open in browser, Reload fresh, Settings), per-origin microphone consent, and local-only crash/event diagnostics.
+- Dark Chrome Custom Tabs, opt-in camera capture, WebView version-floor notice, reproducible builds, wrapper validation, Dependabot, unit tests and Espresso smoke tests.

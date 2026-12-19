@@ -23,7 +23,7 @@ body:
     id: app_version
     attributes:
       label: App version
-      placeholder: e.g. 1.4.1 (versionCode 9)
+      placeholder: e.g. 1.5.0 (versionCode 10) — copy it from Settings → Diagnostics & bug report
     validations:
       required: true
   - type: input
@@ -37,7 +37,7 @@ body:
     id: webview_version
     attributes:
       label: Android System WebView version
-      placeholder: e.g. 134.0.6998.135 (from Settings → Apps → Android System WebView)
+      placeholder: e.g. 134.0.6998.135 — copy it from Settings → Diagnostics & bug report
   - type: textarea
     id: logs
     attributes:

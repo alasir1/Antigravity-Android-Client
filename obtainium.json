@@ -1,0 +1,18 @@
+{
+  "apps": [
+    {
+      "id": "dev.antigravity.shell",
+      "url": "https://github.com/alasir1/Antigravity-Android-Client",
+      "author": "alasir1",
+      "name": "Antigravity Android Client",
+      "latestVersion": "unknown",
+      "apkUrls": "[[\"placeholder\", \"placeholder\"]]",
+      "otherAssetUrls": "[]",
+      "preferredApkIndex": -1,
+      "additionalSettings": "{}",
+      "pinned": false,
+      "disabled": false,
+      "categories": []
+    }
+  ]
+}

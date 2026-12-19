@@ -11,4 +11,37 @@
             android:targetClass="dev.antigravity.shell.MainActivity"
             android:targetPackage="dev.antigravity.shell" />
     </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_settings_shortcut"
+        android:shortcutId="settings"
+        android:shortcutLongLabel="@string/shortcut_settings_long"
+        android:shortcutShortLabel="@string/shortcut_settings_short">
+        <intent
+            android:action="dev.antigravity.shell.ACTION_OPEN_SETTINGS"
+            android:targetClass="dev.antigravity.shell.MainActivity"
+            android:targetPackage="dev.antigravity.shell" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_share_shortcut"
+        android:shortcutId="share_page"
+        android:shortcutLongLabel="@string/shortcut_share_long"
+        android:shortcutShortLabel="@string/shortcut_share_short">
+        <intent
+            android:action="dev.antigravity.shell.ACTION_SHARE_PAGE"
+            android:targetClass="dev.antigravity.shell.MainActivity"
+            android:targetPackage="dev.antigravity.shell" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_open_browser_shortcut"
+        android:shortcutId="open_browser"
+        android:shortcutLongLabel="@string/shortcut_open_long"
+        android:shortcutShortLabel="@string/shortcut_open_short">
+        <intent
+            android:action="dev.antigravity.shell.ACTION_OPEN_EXTERNAL_PAGE"
+            android:targetClass="dev.antigravity.shell.MainActivity"
+            android:targetPackage="dev.antigravity.shell" />
+    </shortcut>
 </shortcuts>

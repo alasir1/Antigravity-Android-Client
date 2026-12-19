@@ -51,6 +51,21 @@ class ShellHelpersTest {
     }
 
     @Test
+    fun isMainFrameInAppUri_routesGitHubLinksOutWhileKeepingOAuthPopupsInApp() {
+        assertTrue(ShellHelpers.isMainFrameInAppUri("https", "antigravity.google.com"))
+        assertTrue(ShellHelpers.isMainFrameInAppUri("https", "accounts.google.com"))
+        assertTrue(ShellHelpers.isMainFrameInAppUri("https", "foo.googleusercontent.com"))
+
+        assertFalse(ShellHelpers.isMainFrameInAppUri("https", "github.com"))
+        assertFalse(ShellHelpers.isMainFrameInAppUri("https", "docs.github.com"))
+        assertFalse(ShellHelpers.isMainFrameInAppUri("https", "gist.github.com"))
+
+        // Popups still keep GitHub sign-in inside the app
+        assertTrue(ShellHelpers.isInAppUri("https", "github.com"))
+        assertTrue(ShellHelpers.isInAppUri("https", "docs.github.com"))
+    }
+
+    @Test
     fun isTrustedMediaOrigin_allowsOnlyTheAppOrigin() {
         assertTrue(ShellHelpers.isTrustedMediaOrigin("https", "antigravity.google.com"))
         assertTrue(ShellHelpers.isTrustedMediaOrigin("HTTPS", "Antigravity.Google.com"))
@@ -176,5 +191,106 @@ class ShellHelpersTest {
         assertNull(ShellHelpers.parseDataUrl("data:no-comma"))
         assertNull(ShellHelpers.parseDataUrl("data:text/plain;base64,!!!not-base64!!!"))
         assertNull(ShellHelpers.parseDataUrl("https://example.com/file.txt"))
+    }
+
+    @Test
+    fun desktopUserAgent_usesDesktopChromeFormattingWithLiveVersion() {
+        val ua = ShellHelpers.desktopUserAgent("134.0.6998.135")
+
+        assertTrue(ua.startsWith("Mozilla/5.0 (X11; Linux x86_64)"))
+        assertTrue(ua.contains("Chrome/134.0.6998.135"))
+        assertTrue(ua.contains("Safari/537.36"))
+        assertFalse(ua.contains("Mobile"))
+        assertFalse(ua.contains("Android"))
+    }
+
+    @Test
+    fun parseMajorVersion_handlesChromiumAndMalformedStrings() {
+        assertEquals(134, ShellHelpers.parseMajorVersion("134.0.6998.135"))
+        assertEquals(80, ShellHelpers.parseMajorVersion(" 80.0.3987.132 "))
+        assertEquals(4, ShellHelpers.parseMajorVersion("4.0.0.0"))
+        assertEquals(-1, ShellHelpers.parseMajorVersion("not-a-version"))
+        assertEquals(-1, ShellHelpers.parseMajorVersion("0.0.0.0"))
+        assertEquals(-1, ShellHelpers.parseMajorVersion(""))
+        assertEquals(-1, ShellHelpers.parseMajorVersion(null))
+    }
+
+    @Test
+    fun acceptsExplicitImages_onlyOptsInForImageMimeTypes() {
+        assertTrue(ShellHelpers.acceptsExplicitImages(arrayOf("image/*")))
+        assertTrue(ShellHelpers.acceptsExplicitImages(arrayOf("image/png")))
+        assertTrue(ShellHelpers.acceptsExplicitImages(arrayOf("image/jpeg,image/webp")))
+        assertTrue(ShellHelpers.acceptsExplicitImages(arrayOf("application/pdf", " IMAGE/PNG ")))
+        assertTrue(ShellHelpers.acceptsExplicitImages(arrayOf(".jpg", ".png")))
+        assertTrue(ShellHelpers.acceptsExplicitImages(arrayOf("*.webp")))
+
+        assertFalse(ShellHelpers.acceptsExplicitImages(null))
+        assertFalse(ShellHelpers.acceptsExplicitImages(emptyArray()))
+        assertFalse(ShellHelpers.acceptsExplicitImages(arrayOf("*/*")))
+        assertFalse(ShellHelpers.acceptsExplicitImages(arrayOf("")))
+        assertFalse(ShellHelpers.acceptsExplicitImages(arrayOf("image/")))
+        assertFalse(ShellHelpers.acceptsExplicitImages(arrayOf("text/html", "application/pdf")))
+    }
+
+    @Test
+    fun acceptsExplicitVideos_onlyOptsInForVideoMimeTypes() {
+        assertTrue(ShellHelpers.acceptsExplicitVideos(arrayOf("video/*")))
+        assertTrue(ShellHelpers.acceptsExplicitVideos(arrayOf("video/mp4")))
+        assertTrue(ShellHelpers.acceptsExplicitVideos(arrayOf(".mp4", "*.webm")))
+        assertTrue(ShellHelpers.acceptsExplicitVideos(arrayOf("image/png", " VIDEO/MP4 ")))
+
+        assertFalse(ShellHelpers.acceptsExplicitVideos(null))
+        assertFalse(ShellHelpers.acceptsExplicitVideos(emptyArray()))
+        assertFalse(ShellHelpers.acceptsExplicitVideos(arrayOf("*/*")))
+        assertFalse(ShellHelpers.acceptsExplicitVideos(arrayOf("video/")))
+        assertFalse(ShellHelpers.acceptsExplicitVideos(arrayOf("image/png", "audio/mpeg")))
+    }
+
+    @Test
+    fun isNewerVersion_comparesNumericAndPrereleaseParts() {
+        assertTrue(ShellHelpers.isNewerVersion("1.5.0", "v1.5.1"))
+        assertTrue(ShellHelpers.isNewerVersion("1.5.0", "1.6.0"))
+        assertTrue(ShellHelpers.isNewerVersion("1.5.0", "v1.10.0"))
+        assertTrue(ShellHelpers.isNewerVersion("1.5", "v1.5.0.1"))
+        assertTrue(ShellHelpers.isNewerVersion("1.5.0", "V2.0.0-beta.2"))
+        assertTrue(ShellHelpers.isNewerVersion("1.4.1", "v1.5.0-rc.1"))
+        assertTrue(ShellHelpers.isNewerVersion("1.5.0-rc.1", "v1.5.0-rc.2"))
+        assertTrue(ShellHelpers.isNewerVersion("1.5.0-rc.1", "v1.5.0"))
+        assertTrue(ShellHelpers.isNewerVersion("1.5.0-beta.1", "v1.5.0-rc.1"))
+
+        assertFalse(ShellHelpers.isNewerVersion("1.5.0", "v1.5.0"))
+        assertFalse(ShellHelpers.isNewerVersion("1.5.0-rc.1", "v1.5.0-rc.1"))
+        assertFalse(ShellHelpers.isNewerVersion("1.5.0-rc.2", "v1.5.0-rc.1"))
+        assertFalse(ShellHelpers.isNewerVersion("1.5.0", "v1.4.1"))
+        assertFalse(ShellHelpers.isNewerVersion("1.5.0", "v1.5.0-rc1"))
+        assertFalse(ShellHelpers.isNewerVersion("1.5.0", "nightly"))
+        assertFalse(ShellHelpers.isNewerVersion(null, "v2.0.0"))
+        assertFalse(ShellHelpers.isNewerVersion("1.5.0", null))
+    }
+
+    @Test
+    fun sha256Hex_matchesKnownVectors() {
+        assertEquals(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            ShellHelpers.sha256Hex(ByteArray(0))
+        )
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ShellHelpers.sha256Hex("abc".toByteArray(Charsets.UTF_8))
+        )
+        assertEquals("00ff7f", ShellHelpers.bytesToHex(byteArrayOf(0x00, 0xFF.toByte(), 0x7F)))
+    }
+
+    @Test
+    fun parseSha256Checksum_acceptsStandardFormatsAndRejectsJunk() {
+        val hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assertEquals(hash, ShellHelpers.parseSha256Checksum("$hash  app.apk"))
+        assertEquals(hash, ShellHelpers.parseSha256Checksum("  ${hash.uppercase()}  \n app.apk\n"))
+
+        assertNull(ShellHelpers.parseSha256Checksum(null))
+        assertNull(ShellHelpers.parseSha256Checksum(""))
+        assertNull(ShellHelpers.parseSha256Checksum("abc  app.apk"))
+        assertNull(ShellHelpers.parseSha256Checksum("z".repeat(64) + "  app.apk"))
+        assertNull(ShellHelpers.parseSha256Checksum("${hash}0  app.apk"))
     }
 }

@@ -1,6 +1,7 @@
 package dev.antigravity.shell
 
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Date
@@ -34,6 +35,15 @@ internal object ShellHelpers {
     private val MULTI_SPACE_REGEX = Regex(" {2,}")
     private val CONTROL_CHARS_REGEX = Regex("[\\u0000-\\u001F\\u007F]")
     private val INVALID_FILENAME_CHARS_REGEX = Regex("[\\\\/:*?\"<>|]")
+    private val LEADING_MAJOR_REGEX = Regex("^(\\d+)")
+    private val LEADING_VERSION_REGEX = Regex("^(\\d+(?:\\.\\d+)*)")
+    private val IMAGE_FILE_EXTENSIONS = setOf(
+        ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif", ".svg"
+    )
+    private val VIDEO_FILE_EXTENSIONS = setOf(
+        ".mp4", ".webm", ".mkv", ".mov", ".3gp", ".m4v"
+    )
+
     private val FILENAME_STAR_REGEX = Regex("filename\\*\\s*=\\s*([^;]+)", RegexOption.IGNORE_CASE)
     private val FILENAME_QUOTED_REGEX = Regex("filename\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
     private val FILENAME_PLAIN_REGEX = Regex("filename\\s*=\\s*([^;\\s]+)", RegexOption.IGNORE_CASE)
@@ -98,6 +108,16 @@ internal object ShellHelpers {
         val normalizedHost = host?.lowercase(Locale.US).orEmpty()
         if (normalizedHost.isEmpty()) return false
         return normalizedHost in IN_APP_HOSTS || IN_APP_HOST_SUFFIXES.any { normalizedHost.endsWith(it) }
+    }
+
+    /**
+     * Main-frame variant of [isInAppUri]: GitHub links open in Custom Tabs for a real browser
+     * context, while OAuth popups still keep GitHub sign-in inside the app.
+     */
+    fun isMainFrameInAppUri(scheme: String?, host: String?): Boolean {
+        if (!isInAppUri(scheme, host)) return false
+        val normalizedHost = host?.lowercase(Locale.US).orEmpty()
+        return normalizedHost != "github.com" && !normalizedHost.endsWith(".github.com")
     }
 
     /**
@@ -219,6 +239,123 @@ internal object ShellHelpers {
         }
         return out.toByteArray()
     }
+
+    /** Desktop-mode Chrome UA keeping the live Chromium version from the WebView. */
+    fun desktopUserAgent(fullVersion: String): String =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$fullVersion Safari/537.36"
+
+    /** Extracts the leading major version from a WebView/Chromium versionName, or -1 if unknown. */
+    fun parseMajorVersion(versionName: String?): Int {
+        val trimmed = versionName?.trim().orEmpty()
+        if (trimmed.isEmpty()) return -1
+        val match = LEADING_MAJOR_REGEX.find(trimmed) ?: return -1
+        return match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: -1
+    }
+
+    /**
+     * True only when a file input explicitly opts into images (e.g. an image wildcard or `image/png`).
+     * Catch-all accept lists and empty accept lists do not opt in.
+     */
+    fun acceptsExplicitImages(acceptTypes: Array<String>?): Boolean =
+        acceptsExplicitMedia(acceptTypes, "image/", IMAGE_FILE_EXTENSIONS)
+
+    /** True only when a file input explicitly opts into videos (e.g. a video wildcard or `.mp4`). */
+    fun acceptsExplicitVideos(acceptTypes: Array<String>?): Boolean =
+        acceptsExplicitMedia(acceptTypes, "video/", VIDEO_FILE_EXTENSIONS)
+
+    private fun acceptsExplicitMedia(
+        acceptTypes: Array<String>?,
+        typePrefix: String,
+        extensions: Set<String>
+    ): Boolean {
+        if (acceptTypes.isNullOrEmpty()) return false
+        return acceptTypes.asSequence()
+            .flatMap { it.split(',').asSequence() }
+            .map { it.trim().lowercase(Locale.US) }
+            .any { token ->
+                token == "${typePrefix}*" ||
+                    (token.startsWith(typePrefix) && token.length > typePrefix.length) ||
+                    token in extensions ||
+                    (token.startsWith("*.") && ".${token.substring(2)}" in extensions)
+            }
+    }
+
+    /**
+     * Semver-style version comparison for update checks. Handles prerelease tags so RC/beta builds
+     * are notified about newer prereleases and the final stable release (e.g. `1.5.0-rc.1 < 1.5.0-rc.2 < 1.5.0`).
+     */
+    fun isNewerVersion(current: String?, latestTag: String?): Boolean {
+        val currentVer = parseSemver(current) ?: return false
+        val latestVer = parseSemver(latestTag) ?: return false
+
+        val coreLen = maxOf(currentVer.core.size, latestVer.core.size)
+        for (index in 0 until coreLen) {
+            val existing = currentVer.core.getOrElse(index) { 0 }
+            val candidate = latestVer.core.getOrElse(index) { 0 }
+            if (candidate != existing) return candidate > existing
+        }
+
+        // Same core version: stable > prerelease
+        val curPre = currentVer.prerelease
+        val latPre = latestVer.prerelease
+        if (curPre.isEmpty() && latPre.isEmpty()) return false
+        if (curPre.isEmpty()) return false
+        if (latPre.isEmpty()) return true
+
+        val preLen = maxOf(curPre.size, latPre.size)
+        for (index in 0 until preLen) {
+            val a = curPre.getOrNull(index) ?: return true
+            val b = latPre.getOrNull(index) ?: return false
+            val aNum = a.toIntOrNull()
+            val bNum = b.toIntOrNull()
+            val cmp = when {
+                aNum != null && bNum != null -> bNum.compareTo(aNum)
+                aNum != null -> 1   // numeric identifiers have lower precedence than non-numeric
+                bNum != null -> -1
+                else -> b.compareTo(a)
+            }
+            if (cmp != 0) return cmp > 0
+        }
+        return false
+    }
+
+    private data class Semver(val core: List<Int>, val prerelease: List<String>)
+
+    private fun parseSemver(raw: String?): Semver? {
+        val cleaned = raw?.trim()?.trimStart('v', 'V')?.substringBefore('+') ?: return null
+        val match = LEADING_VERSION_REGEX.find(cleaned) ?: return null
+        val core = match.groupValues[1].split('.').map { it.toIntOrNull() ?: return null }
+        if (core.isEmpty()) return null
+        val rest = cleaned.substring(match.range.last + 1)
+        val prerelease = if (rest.startsWith('-')) {
+            rest.substring(1).lowercase(Locale.US).split('.').filter { it.isNotEmpty() }
+        } else {
+            emptyList()
+        }
+        return Semver(core, prerelease)
+    }
+
+    /** Lowercase hex encoding for hashes and signing-certificate digests. */
+    fun bytesToHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xFF
+            append(HEX_CHARS[value ushr 4])
+            append(HEX_CHARS[value and 0x0F])
+        }
+    }
+
+    fun sha256Hex(bytes: ByteArray): String =
+        bytesToHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+    /** Parses a `<64-hex>  <filename>` checksum file (e.g. sha256sum output). */
+    fun parseSha256Checksum(text: String?): String? {
+        val token = text?.trim()?.split(Regex("\\s+"))?.firstOrNull() ?: return null
+        if (token.length != 64) return null
+        if (!token.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        return token.lowercase(Locale.US)
+    }
+
+    private const val HEX_CHARS = "0123456789abcdef"
 
     private fun hexValue(char: Char): Int = when (char) {
         in '0'..'9' -> char - '0'

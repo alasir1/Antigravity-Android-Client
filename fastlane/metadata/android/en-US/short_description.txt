@@ -1,0 +1,1 @@
+Minimal, privacy-friendly fullscreen WebView shell for antigravity.google.com

@@ -1,0 +1,7 @@
+HSPLdev/antigravity/shell/ShellApplication;->onCreate()V
+HSPLdev/antigravity/shell/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLdev/antigravity/shell/MainActivity;->onStart()V
+HSPLdev/antigravity/shell/MainActivity;->onResume()V
+HSPLdev/antigravity/shell/MainActivity;->onPause()V
+HSPLdev/antigravity/shell/MainActivity;->onStop()V
+HSPLdev/antigravity/shell/MainActivity;->onDestroy()V

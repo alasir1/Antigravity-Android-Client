@@ -3,15 +3,24 @@ package dev.antigravity.shell
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.Network
@@ -27,6 +36,8 @@ import android.os.Message
 import android.os.Parcelable
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -34,6 +45,8 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -46,8 +59,10 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -55,6 +70,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentDialog
@@ -65,8 +81,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsServiceConnection
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.edit
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
@@ -75,9 +105,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -85,6 +117,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -95,7 +130,47 @@ class MainActivity : AppCompatActivity() {
         private const val START_HOST = "antigravity.google.com"
         private const val START_URL = "https://$START_HOST/"
         private const val ACTION_RELOAD_FRESH = "dev.antigravity.shell.ACTION_RELOAD_FRESH"
+        private const val ACTION_OPEN_SETTINGS = "dev.antigravity.shell.ACTION_OPEN_SETTINGS"
+        private const val ACTION_SHARE_PAGE = "dev.antigravity.shell.ACTION_SHARE_PAGE"
+        private const val ACTION_OPEN_EXTERNAL_PAGE = "dev.antigravity.shell.ACTION_OPEN_EXTERNAL_PAGE"
         private const val KEY_LAST_URL = "antigravity.last_url"
+        private const val PREFS_NAME = "antigravity_shell"
+        private const val PREF_DESKTOP_SITE = "desktop_site"
+        private const val PREF_KEEP_SCREEN_ON = "keep_screen_on"
+        private const val PREF_BIOMETRIC_LOCK = "biometric_lock"
+        private const val PREF_LOCK_GRACE = "lock_grace_ms"
+        private const val PREF_TEXT_ZOOM = "text_zoom"
+        private const val PREF_AMOLED = "amoled_black"
+        private const val PREF_UPDATE_LAST_SUCCESS = "update_last_success_ms"
+        private const val PREF_UPDATE_LAST_ATTEMPT = "update_last_attempt_ms"
+        private const val PREF_UPDATE_LATEST_TAG = "update_latest_tag"
+        private const val PREF_UPDATE_LATEST_URL = "update_latest_url"
+        private const val PREF_UPDATE_LATEST_APK_URL = "update_latest_apk_url"
+        private const val PREF_UPDATE_LATEST_SHA_URL = "update_latest_sha_url"
+        private const val PREF_UPDATE_DISMISSED_TAG = "update_dismissed_tag"
+        private const val PREF_WEBVIEW_DISMISSED_MAJOR = "webview_dismissed_major"
+
+        private const val DEFAULT_LOCK_GRACE_MS = 30_000L
+        private const val MIN_TEXT_ZOOM = 75
+        private const val MAX_TEXT_ZOOM = 150
+        private const val TEXT_ZOOM_STEP = 5
+        private const val DEFAULT_TEXT_ZOOM = 100
+        private const val UPDATE_CHECKSUM_MAX_CHARS = 4096
+
+        private val LOCK_GRACE_OPTIONS_MS = longArrayOf(0L, 30_000L, 120_000L, 300_000L)
+
+        private const val UPDATE_CHECK_URL =
+            "https://api.github.com/repos/alasir1/Antigravity-Android-Client/releases/latest"
+        private const val RELEASES_PAGE_URL =
+            "https://github.com/alasir1/Antigravity-Android-Client/releases"
+        private const val UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
+        private const val UPDATE_RETRY_INTERVAL_MS = 60 * 60 * 1000L
+        private const val HTTP_CONNECT_TIMEOUT_MS = 5_000
+        private const val HTTP_READ_TIMEOUT_MS = 6_000
+        private const val MAX_RELEASE_RESPONSE_CHARS = 512 * 1024
+        private const val MIN_WEBVIEW_MAJOR = 100
+        private const val CAMERA_CAPTURE_TTL_MS = 24 * 60 * 60 * 1000L
+
         private const val SURFACE_DARK = 0xFF0B0D12.toInt()
         private const val CARD_SURFACE = 0xFF141C29.toInt()
         private const val ACCENT = 0xFF6EA8FE.toInt()
@@ -116,6 +191,58 @@ class MainActivity : AppCompatActivity() {
     }
 
     private enum class OfflineKind { Network, Generic, Ssl }
+
+    private enum class CredentialAction { Unlock, EnableLock, ClearData }
+
+    private data class ReleaseInfo(
+        val tag: String,
+        val pageUrl: String,
+        val apkUrl: String?,
+        val sha256Url: String?
+    )
+
+    private sealed interface UpdateOutcome {
+        data class Available(
+            val tag: String,
+            val url: String,
+            val apkUrl: String? = null,
+            val sha256Url: String? = null
+        ) : UpdateOutcome
+
+        data class UpToDate(val tag: String) : UpdateOutcome
+        data object Failed : UpdateOutcome
+    }
+
+    private data class PendingAudioPermission(val request: PermissionRequest, val origin: String)
+
+    private data class PendingMicConsent(val request: PermissionRequest, val origin: String)
+
+    private data class PendingUpdateInstall(
+        val tag: String,
+        val downloadId: Long,
+        val expectedSha256: String,
+        val file: File,
+        val releaseUrl: String
+    )
+
+    private sealed interface UpdateVerifyResult {
+        data class Ready(val file: File) : UpdateVerifyResult
+        data object ChecksumMismatch : UpdateVerifyResult
+        data object SignatureMismatch : UpdateVerifyResult
+        data object InvalidPackage : UpdateVerifyResult
+        data object IoError : UpdateVerifyResult
+    }
+
+    private data class Notice(
+        val message: String,
+        val actionLabel: String? = null,
+        val action: (() -> Unit)? = null,
+        val onDismiss: (() -> Unit)? = null,
+        val secondaryActionLabel: String? = null,
+        val secondaryAction: (() -> Unit)? = null
+    )
+
+    private data class ActionRow(val row: View, val summary: TextView)
 
     private sealed interface PendingDownload {
         data class Remote(
@@ -164,6 +291,10 @@ class MainActivity : AppCompatActivity() {
         private val legacyFile: File?,
         private val contentUri: Uri?
     ) {
+        val mime: String get() = mimeType
+        val shareUri: Uri? get() = contentUri
+        val shareFile: File? get() = legacyFile
+
         fun open(): OutputStream {
             return if (contentUri != null) {
                 contentResolver.openOutputStream(contentUri)
@@ -218,15 +349,31 @@ class MainActivity : AppCompatActivity() {
     private lateinit var offlineCode: TextView
     private lateinit var fullscreenContainer: FrameLayout
     private lateinit var backCallback: OnBackPressedCallback
+    private lateinit var noticeBanner: View
+    private lateinit var noticeText: TextView
+    private lateinit var noticeAction: TextView
+    private lateinit var noticeSecondaryAction: TextView
+    private lateinit var noticeClose: TextView
+    private var lockOverlay: View? = null
+    private var findBar: View? = null
+    private var findInput: EditText? = null
+    private var findStatus: TextView? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val networkExecutor = Executors.newSingleThreadExecutor()
     private val activePopups = mutableSetOf<ComponentDialog>()
+    private val trackedAlertDialogs = mutableSetOf<AlertDialog>()
+    private val configuredPopups = mutableSetOf<WebView>()
+    private val sessionMicOrigins = mutableSetOf<String>()
+    private val noticeQueue = ArrayDeque<Notice>()
+    private val prefs by lazy { getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
-    private var pendingAudioPermission: PermissionRequest? = null
+    private var pendingAudioPermission: PendingAudioPermission? = null
+    private var pendingAudioConsent: PendingMicConsent? = null
     private var pendingDownload: PendingDownload? = null
     private var blobTransfer: BlobTransfer? = null
     private var lastLoadedUrl: String = START_URL
@@ -236,26 +383,140 @@ class MainActivity : AppCompatActivity() {
     private var progressBarTargetVisible = false
     private var firstContentReady = false
     private var spoofedUa: String = ""
+    private var baseUserAgent: String = ""
+    private var baseUseWideViewPort: Boolean? = null
+    private var baseLoadWithOverviewMode: Boolean? = null
+    private var baseSupportZoom: Boolean? = null
+    private var baseBuiltInZoomControls: Boolean? = null
+    private var baseDisplayZoomControls: Boolean? = null
+
+    private var desktopSiteEnabled = false
+    private var keepScreenOnEnabled = false
+    private var biometricLockEnabled = false
+    private var appUnlocked = true
+    private var autoUnlockPromptPending = false
+    private var biometricPromptBusy = false
+    private var pendingCredentialAction: CredentialAction? = null
+    private var settingsDialog: AppCompatDialog? = null
+    private var settingsSheetRoot: View? = null
+    private var settingsLockSwitch: SwitchCompat? = null
+    private var settingsLockGraceSummary: TextView? = null
+    private var settingsMicSummary: TextView? = null
+    private var updatingSettingsSwitch = false
+    private var pendingOpenSettingsAfterUnlock = false
+    private var pendingShortcutActionAfterUnlock: String? = null
+
+    private var lockGraceMs = DEFAULT_LOCK_GRACE_MS
+    private var backgroundedAt = 0L
+    private var ignoreNextStopForLock = false
+    private var screenReceiverRegistered = false
+    private var textZoomPercent = DEFAULT_TEXT_ZOOM
+    private var amoledEnabled = false
+
+    private var pendingCameraCaptureUri: Uri? = null
+    private var pendingCameraCaptureFile: File? = null
+
+    private var currentNotice: Notice? = null
+    private val updateCallbacks = mutableListOf<(UpdateOutcome) -> Unit>()
+    private var updateCheckInFlight = false
+    private var latestReleaseTag: String? = null
+    private var latestReleaseUrl: String? = null
+    private var latestReleaseApkUrl: String? = null
+    private var latestReleaseShaUrl: String? = null
+    private var pendingUpdateInstall: PendingUpdateInstall? = null
+    private var awaitingInstallPermission: UpdateOutcome.Available? = null
+    private var installStarting = false
+    private var customTabsWarmupConnection: CustomTabsServiceConnection? = null
+    private var customTabsWarmupBound = false
+    private var customTabsWarmupStarted = false
+    private var lastShortcutSignature: String? = null
+
+    private val appVersionName: String by lazy {
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "?"
+    }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            ignoreNextStopForLock = false
             val callback = filePathCallback
             filePathCallback = null
-            val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            val captureUri = pendingCameraCaptureUri
+            val captureFile = pendingCameraCaptureFile
+            pendingCameraCaptureUri = null
+            pendingCameraCaptureFile = null
+            val data = result.data
+            val pickedFromPicker = data != null &&
+                (data.clipData != null || (data.data != null && data.data != captureUri))
+            val uris: Array<Uri>? = when {
+                result.resultCode != RESULT_OK -> null
+                pickedFromPicker -> {
+                    runCatching { captureFile?.delete() }
+                    WebChromeClient.FileChooserParams.parseResult(result.resultCode, data)
+                }
+                captureUri != null -> arrayOf(captureUri)
+                else -> WebChromeClient.FileChooserParams.parseResult(result.resultCode, data)
+            }
+            if ((result.resultCode != RESULT_OK || pickedFromPicker) && captureFile != null) {
+                runCatching { captureFile.delete() }
+            }
             callback?.onReceiveValue(uris)
+        }
+
+    private val deviceCredentialLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            ignoreNextStopForLock = false
+            val action = pendingCredentialAction
+            pendingCredentialAction = null
+            if (result.resultCode == RESULT_OK) {
+                when (action) {
+                    CredentialAction.Unlock -> completeUnlock()
+                    CredentialAction.EnableLock -> {
+                        setBiometricLockPreference(true)
+                        appUnlocked = true
+                        settingsLockSwitch?.isChecked = true
+                        toast(R.string.msg_app_lock_enabled)
+                    }
+                    CredentialAction.ClearData -> showClearSiteDataConfirm()
+                    null -> Unit
+                }
+            } else if (action == CredentialAction.EnableLock) {
+                resetLockSwitch()
+            }
         }
 
     private val audioPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            pendingAudioPermission?.let { req ->
-                if (granted) {
-                    req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                } else {
-                    req.deny()
-                }
-            }
+            val pending = pendingAudioPermission
             pendingAudioPermission = null
+            if (pending == null) return@registerForActivityResult
+            if (granted) {
+                handleTrustedAudioRequest(pending.request, pending.origin)
+            } else {
+                ShellApplication.recordEvent(this, "mic denied by OS for ${pending.origin}")
+                pending.request.deny()
+            }
         }
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            if (biometricLockEnabled) {
+                ShellApplication.recordEvent(this@MainActivity, "screen off: locking")
+                lockNow(promptNow = false)
+            }
+        }
+    }
+
+    private val downloadCompleteReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            val pending = pendingUpdateInstall ?: return
+            if (pending.downloadId != id) return
+            handleUpdateDownloadComplete(pending)
+        }
+    }
 
     // Only invoked on Android 8.0–9.0 (API 26–28) before public Downloads writes
     private val storagePermissionLauncher =
@@ -285,6 +546,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        loadPreferences()
         val splashScreen = installSplashScreen()
         val splashDeadline = SystemClock.uptimeMillis() + 1_200L
         splashScreen.setKeepOnScreenCondition {
@@ -334,7 +596,7 @@ class MainActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
 
         rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(SURFACE_DARK)
+            setBackgroundColor(surfaceColor())
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -360,7 +622,7 @@ class MainActivity : AppCompatActivity() {
 
         // Pull-to-refresh gives users a way to reconnect after a host machine wakes/unlocks
         swipeRefreshLayout = SwipeRefreshLayout(this).apply {
-            setBackgroundColor(SURFACE_DARK)
+            setBackgroundColor(surfaceColor())
             setColorSchemeColors(ACCENT, TEXT_PRIMARY)
             setProgressBackgroundColorSchemeColor(CARD_SURFACE)
             layoutParams = FrameLayout.LayoutParams(
@@ -404,16 +666,32 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // Notice banner, lock overlay, and find bar are created lazily on first use
         rootContainer.addView(swipeRefreshLayout)
         rootContainer.addView(offlineView)
         rootContainer.addView(progressBar)
         rootContainer.addView(fullscreenContainer)
         setContentView(rootContainer)
+        reportShortcutUsage(intent)
+        applySecurityState()
+        registerScreenOffReceiverIfNeeded()
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                downloadCompleteReceiver,
+                IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
 
         // Toggle callback dynamically so Android 13–17 predictive back-to-home works at root
         backCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
-                if (customView != null) {
+                if (biometricLockEnabled && !appUnlocked) {
+                    moveTaskToBack(true)
+                } else if (findBar?.visibility == View.VISIBLE) {
+                    closeFindBar()
+                } else if (customView != null) {
                     exitFullscreen()
                 } else if (webView.canGoBack()) {
                     if (offlineShown) hideOfflineOverlay()
@@ -444,16 +722,59 @@ class MainActivity : AppCompatActivity() {
             lastLoadedUrl = initialUrl
             webView.loadUrl(initialUrl)
         }
+
+        when (intent?.action) {
+            ACTION_OPEN_SETTINGS -> mainHandler.post { openSettingsSheet() }
+            ACTION_SHARE_PAGE -> mainHandler.post { performSharePageAction() }
+            ACTION_OPEN_EXTERNAL_PAGE -> mainHandler.post { performOpenExternalPageAction() }
+        }
+        mainHandler.post { maybeCheckWebViewFloor() }
+        mainHandler.postDelayed({ maybeCheckForUpdatesOnLaunch() }, 1_500L)
+        mainHandler.postDelayed({ warmupCustomTabs() }, 2_500L)
     }
 
     override fun onStart() {
         super.onStart()
-        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
-        runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        if (connectivity != null) {
+            runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
+        }
+        if (biometricLockEnabled) {
+            val elapsed = if (backgroundedAt > 0L) SystemClock.elapsedRealtime() - backgroundedAt else 0L
+            if (appUnlocked && backgroundedAt > 0L && elapsed >= lockGraceMs) {
+                appUnlocked = false
+                autoUnlockPromptPending = true
+                ShellApplication.recordEvent(this, "lock grace expired after ${elapsed}ms")
+            }
+            backgroundedAt = 0L
+        }
+        if (biometricLockEnabled && !appUnlocked) {
+            dismissSettingsSheet()
+            dismissActivePopups()
+            dismissTrackedAlertDialogs()
+            showLockOverlay()
+            if (pendingCredentialAction != null) {
+                autoUnlockPromptPending = false
+            } else if (autoUnlockPromptPending) {
+                autoUnlockPromptPending = false
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed && biometricLockEnabled && !appUnlocked && pendingCredentialAction == null) {
+                        attemptUnlock()
+                    }
+                }
+            }
+        }
     }
 
     override fun onStop() {
         mainHandler.removeCallbacks(autoRetryRunnable)
+        if (biometricLockEnabled) {
+            if (ignoreNextStopForLock) {
+                ignoreNextStopForLock = false
+            } else if (!biometricPromptBusy && pendingCredentialAction == null) {
+                backgroundedAt = SystemClock.elapsedRealtime()
+            }
+        }
         val connectivity = getSystemService(ConnectivityManager::class.java)
         if (connectivity != null) {
             runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
@@ -464,9 +785,24 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == ACTION_RELOAD_FRESH) {
-            reloadFresh()
-            return
+        reportShortcutUsage(intent)
+        when (intent.action) {
+            ACTION_RELOAD_FRESH -> {
+                reloadFresh()
+                return
+            }
+            ACTION_OPEN_SETTINGS -> {
+                openSettingsSheet()
+                return
+            }
+            ACTION_SHARE_PAGE -> {
+                performSharePageAction()
+                return
+            }
+            ACTION_OPEN_EXTERNAL_PAGE -> {
+                performOpenExternalPageAction()
+                return
+            }
         }
         extractAllowedDeepLink(intent)?.let { url ->
             hideOfflineOverlay()
@@ -477,14 +813,28 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && ::webView.isInitialized && customView == null) {
+            val locked = biometricLockEnabled && !appUnlocked
             val ctrlOrMeta = event.isCtrlPressed || event.isMetaPressed
+            if (locked) return super.dispatchKeyEvent(event)
             when {
+                event.keyCode == KeyEvent.KEYCODE_ESCAPE && findBar?.visibility == View.VISIBLE -> {
+                    closeFindBar()
+                    return true
+                }
+                event.keyCode == KeyEvent.KEYCODE_F && ctrlOrMeta -> {
+                    openFindBar()
+                    return true
+                }
                 event.keyCode == KeyEvent.KEYCODE_F5 -> {
                     reloadCurrentPage()
                     return true
                 }
                 event.keyCode == KeyEvent.KEYCODE_R && ctrlOrMeta -> {
                     if (event.isShiftPressed) reloadFresh() else reloadCurrentPage()
+                    return true
+                }
+                event.keyCode == KeyEvent.KEYCODE_COMMA && ctrlOrMeta -> {
+                    openSettingsSheet()
                     return true
                 }
                 event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && event.isAltPressed && webView.canGoBack() -> {
@@ -504,7 +854,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun createMainWebView(): WebView {
         return WebView(this).apply {
-            setBackgroundColor(SURFACE_DARK)
+            setBackgroundColor(surfaceColor())
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -519,9 +869,14 @@ class MainActivity : AppCompatActivity() {
         }
         filePathCallback?.let { runCatching { it.onReceiveValue(null) } }
         filePathCallback = null
-        pendingAudioPermission?.let { runCatching { it.deny() } }
+        clearPendingCameraCapture()
+        closeFindBar(hideKeyboard = true)
+        dismissTrackedAlertDialogs()
+        pendingAudioPermission?.let { pending -> runCatching { pending.request.deny() } }
         pendingAudioPermission = null
+        pendingAudioConsent = null
 
+        ShellApplication.recordEvent(this, "recreating WebView after renderer loss")
         toast(R.string.msg_renderer_recovered)
         if (customView != null) {
             exitFullscreen()
@@ -606,7 +961,7 @@ class MainActivity : AppCompatActivity() {
         val maxContentWidth = (360 * density).toInt()
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(SURFACE_DARK)
+            setBackgroundColor(surfaceColor())
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -846,7 +1201,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateBackCallbackState() {
         if (::backCallback.isInitialized && ::webView.isInitialized) {
-            backCallback.isEnabled = customView != null || webView.canGoBack()
+            backCallback.isEnabled = customView != null ||
+                webView.canGoBack() ||
+                findBar?.visibility == View.VISIBLE
         }
     }
 
@@ -858,6 +1215,7 @@ class MainActivity : AppCompatActivity() {
         customView = view
         customViewCallback = callback
         stopPullToRefresh()
+        closeFindBar(hideKeyboard = true)
         swipeRefreshLayout.visibility = View.GONE
         setProgressBarVisible(false)
         fullscreenContainer.addView(
@@ -871,7 +1229,7 @@ class MainActivity : AppCompatActivity() {
         fullscreenContainer.alpha = 0f
         fullscreenContainer.visibility = View.VISIBLE
         fullscreenContainer.animate().alpha(1f).setDuration(180L).start()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        updateKeepScreenOn()
 
         WindowCompat.getInsetsController(window, rootContainer).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -889,7 +1247,7 @@ class MainActivity : AppCompatActivity() {
         fullscreenContainer.visibility = View.GONE
         fullscreenContainer.alpha = 1f
         swipeRefreshLayout.visibility = View.VISIBLE
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        updateKeepScreenOn()
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
 
@@ -922,6 +1280,36 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
+        if ((scheme == "https" || scheme == "http") && openInCustomTab(uri)) return
+        openExternalWithView(uri)
+    }
+
+    /** Routes outbound web links through dark-themed Chrome Custom Tabs while preserving browser security. */
+    private fun openInCustomTab(uri: Uri): Boolean {
+        return try {
+            val darkColors = CustomTabColorSchemeParams.Builder()
+                .setToolbarColor(SURFACE_DARK)
+                .setSecondaryToolbarColor(CARD_SURFACE)
+                .setNavigationBarColor(SURFACE_DARK)
+                .build()
+            val customTabsIntent = CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .setUrlBarHidingEnabled(true)
+                .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
+                .setDefaultColorSchemeParams(darkColors)
+                .setStartAnimations(this, R.anim.popup_enter, R.anim.popup_exit)
+                .setExitAnimations(this, R.anim.popup_enter, R.anim.popup_exit)
+                .build()
+            customTabsIntent.launchUrl(this, uri)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openExternalWithView(uri: Uri) {
         try {
             // CATEGORY_BROWSABLE keeps launches limited to activities that are safe to open from the web
             val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -1010,13 +1398,26 @@ class MainActivity : AppCompatActivity() {
             applyModernWebKitEnhancements(this)
         }
 
+        runCatching { target.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true) }
+        if (!isPopup) {
+            target.setFindListener { activeMatchOrdinal, numberOfMatches, isDoneCounting ->
+                if (isDoneCounting) updateFindStatus(numberOfMatches, activeMatchOrdinal)
+            }
+        }
+
         target.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
                 // Keep WebView-native document schemes inside the engine (rendered exports/previews)
                 if (scheme == "blob" || scheme == "data") return false
-                if (isInAppUri(uri)) {
+                // Popups keep OAuth hosts (including GitHub) in-app; main-frame GitHub links open in Custom Tabs
+                val keepInApp = if (isPopup) {
+                    isInAppUri(uri)
+                } else {
+                    ShellHelpers.isMainFrameInAppUri(uri.scheme, uri.host)
+                }
+                if (keepInApp) {
                     return false
                 }
                 openExternal(uri)
@@ -1033,6 +1434,9 @@ class MainActivity : AppCompatActivity() {
                     mainFrameLoadFailed = false
                     if (url != null && url.startsWith("https://")) {
                         lastLoadedUrl = url
+                    }
+                    if (findBar?.visibility == View.VISIBLE) {
+                        closeFindBar(hideKeyboard = true)
                     }
                     if (customView == null && !swipeRefreshLayout.isRefreshing) {
                         setProgressBarVisible(true)
@@ -1059,6 +1463,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     setProgressBarVisible(false)
                     updateBackCallbackState()
+                    updateDynamicShortcuts()
                     kickWebViewDraw()
                 } else {
                     onBackStateChanged?.invoke()
@@ -1068,6 +1473,7 @@ class MainActivity : AppCompatActivity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 if (!isPopup) {
                     updateBackCallbackState()
+                    updateDynamicShortcuts()
                 } else {
                     onBackStateChanged?.invoke()
                 }
@@ -1081,6 +1487,10 @@ class MainActivity : AppCompatActivity() {
                 if (!isPopup && request.isForMainFrame) {
                     mainFrameLoadFailed = true
                     stopPullToRefresh()
+                    ShellApplication.recordEvent(
+                        this@MainActivity,
+                        "main-frame error ${error.errorCode} ${error.description} @ ${sanitizedUrlForLog(view.url ?: lastLoadedUrl)}"
+                    )
                     val kind = if (isConnectivityError(error.errorCode)) {
                         OfflineKind.Network
                     } else {
@@ -1099,6 +1509,10 @@ class MainActivity : AppCompatActivity() {
                 if (!isPopup && error.url == view.url) {
                     mainFrameLoadFailed = true
                     stopPullToRefresh()
+                    ShellApplication.recordEvent(
+                        this@MainActivity,
+                        "ssl error ${error.primaryError} @ ${sanitizedUrlForLog(error.url)}"
+                    )
                     showOfflineOverlay(OfflineKind.Ssl)
                 }
             }
@@ -1107,6 +1521,10 @@ class MainActivity : AppCompatActivity() {
                 view: WebView,
                 detail: RenderProcessGoneDetail
             ): Boolean {
+                ShellApplication.recordEvent(
+                    this@MainActivity,
+                    "renderer gone (popup=$isPopup, crashed=${detail.didCrash()})"
+                )
                 if (isPopup) {
                     onClose?.invoke()
                 } else if (view === webView) {
@@ -1233,16 +1651,61 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
+                clearPendingCameraCapture()
+                cleanupStaleCameraCaptures()
                 return try {
-                    val intent = params.createIntent().apply {
+                    val contentIntent = params.createIntent().apply {
                         if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
                             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                         }
                     }
-                    fileChooserLauncher.launch(intent)
+                    // Strictly opt-in: only offer capture when the page explicitly accepts images/videos
+                    val allowCapture = params.mode != FileChooserParams.MODE_OPEN_MULTIPLE
+                    val wantsImage = allowCapture &&
+                        ShellHelpers.acceptsExplicitImages(params.acceptTypes) &&
+                        canLaunchCameraCapture(MediaStore.ACTION_IMAGE_CAPTURE)
+                    val wantsVideo = !wantsImage && allowCapture &&
+                        ShellHelpers.acceptsExplicitVideos(params.acceptTypes) &&
+                        canLaunchCameraCapture(MediaStore.ACTION_VIDEO_CAPTURE)
+                    val launchIntent = if (wantsImage || wantsVideo) {
+                        val captureUri = createCameraCaptureTarget(if (wantsVideo) "mp4" else "jpg")
+                        if (captureUri != null) {
+                            pendingCameraCaptureUri = captureUri
+                            val captureAction = if (wantsVideo) {
+                                MediaStore.ACTION_VIDEO_CAPTURE
+                            } else {
+                                MediaStore.ACTION_IMAGE_CAPTURE
+                            }
+                            val captureIntent = Intent(captureAction).apply {
+                                putExtra(MediaStore.EXTRA_OUTPUT, captureUri)
+                                clipData = ClipData.newRawUri(
+                                    getString(if (wantsVideo) R.string.cd_video_capture else R.string.cd_camera_capture),
+                                    captureUri
+                                )
+                                addFlags(
+                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                )
+                            }
+                            val chooserTitle = getString(
+                                if (wantsVideo) R.string.chooser_video_source else R.string.chooser_image_source
+                            )
+                            Intent.createChooser(contentIntent, chooserTitle).apply {
+                                putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(captureIntent))
+                            }
+                        } else {
+                            contentIntent
+                        }
+                    } else {
+                        contentIntent
+                    }
+                    ignoreNextStopForLock = true
+                    fileChooserLauncher.launch(launchIntent)
                     true
                 } catch (_: Exception) {
+                    ignoreNextStopForLock = false
                     filePathCallback = null
+                    clearPendingCameraCapture()
                     false
                 }
             }
@@ -1253,17 +1716,23 @@ class MainActivity : AppCompatActivity() {
                 val trustedOrigin = !isPopup &&
                     ShellHelpers.isTrustedMediaOrigin(request.origin?.scheme, request.origin?.host)
                 if (!wantsAudio || !trustedOrigin) {
+                    ShellApplication.recordEvent(
+                        this@MainActivity,
+                        "mic request denied (untrusted or unsupported) origin=${request.origin}"
+                    )
                     request.deny()
                     return
                 }
+                val origin = request.origin?.toString()?.takeIf { it.isNotBlank() }
+                    ?: "https://$START_HOST"
                 if (ContextCompat.checkSelfPermission(
                         this@MainActivity,
                         Manifest.permission.RECORD_AUDIO
                     ) == PackageManager.PERMISSION_GRANTED
                 ) {
-                    request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    handleTrustedAudioRequest(request, origin)
                 } else {
-                    pendingAudioPermission = request
+                    pendingAudioPermission = PendingAudioPermission(request, origin)
                     audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
@@ -1283,7 +1752,7 @@ class MainActivity : AppCompatActivity() {
                 popupDialog.window?.let { win -> stylePopupWindow(win) }
 
                 val popupRoot = FrameLayout(this@MainActivity).apply {
-                    setBackgroundColor(SURFACE_DARK)
+                    setBackgroundColor(surfaceColor())
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -1313,7 +1782,7 @@ class MainActivity : AppCompatActivity() {
                 popupDialog.onBackPressedDispatcher.addCallback(popupDialog, popupBackCallback)
 
                 popupWebView = WebView(this@MainActivity).apply {
-                    setBackgroundColor(SURFACE_DARK)
+                    setBackgroundColor(surfaceColor())
                     layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT
@@ -1331,6 +1800,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 popupRoot.addView(popupWebView)
+                configuredPopups.add(popupWebView)
                 popupDialog.setContentView(popupRoot)
                 popupDialog.setOnShowListener {
                     popupDialog.window?.setLayout(
@@ -1340,6 +1810,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 popupDialog.setOnDismissListener {
                     activePopups.remove(popupDialog)
+                    configuredPopups.remove(popupWebView)
                     if (!popupDestroyed) {
                         popupDestroyed = true
                         popupRoot.removeView(popupWebView)
@@ -1412,10 +1883,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val host = url?.let { runCatching { it.toUri().host }.getOrNull() }
-        val builder = AlertDialog.Builder(this@MainActivity)
+        val builder = alertDialogBuilder()
             .setTitle(host?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name))
         configure(builder)
-        runCatching { builder.show() }.onFailure { onCancel() }
+        runCatching { showTrackedAlertDialog(builder) }.onFailure { onCancel() }
     }
 
     private fun needsLegacyStoragePermission(): Boolean =
@@ -1487,10 +1958,7 @@ class MainActivity : AppCompatActivity() {
             if (!ok) runCatching { sink.abort() }
             mainHandler.post {
                 if (isDestroyed) return@post
-                toast(
-                    if (ok) getString(R.string.msg_saved_to_downloads, sink.fileName)
-                    else getString(R.string.msg_export_failed)
-                )
+                if (ok) showExportSavedNotice(sink) else toast(R.string.msg_export_failed)
             }
         }
     }
@@ -1717,12 +2185,58 @@ class MainActivity : AppCompatActivity() {
             if (!ok) runCatching { sink.abort() }
             mainHandler.post {
                 if (isDestroyed) return@post
-                toast(
-                    if (ok) getString(R.string.msg_saved_to_downloads, sink.fileName)
-                    else getString(R.string.msg_export_failed)
-                )
+                if (ok) showExportSavedNotice(sink) else toast(R.string.msg_export_failed)
             }
         }
+    }
+
+    private fun showExportSavedNotice(sink: ExportSink) {
+        enqueueNotice(
+            Notice(
+                message = getString(R.string.msg_saved_to_downloads, sink.fileName),
+                actionLabel = getString(R.string.notice_action_open),
+                action = { openSavedExport(sink) },
+                secondaryActionLabel = getString(R.string.notice_action_share),
+                secondaryAction = { shareSavedExport(sink) }
+            )
+        )
+    }
+
+    private fun exportShareUri(sink: ExportSink): Uri? {
+        sink.shareUri?.let { return it }
+        val file = sink.shareFile ?: return null
+        return runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrNull()
+    }
+
+    private fun openSavedExport(sink: ExportSink) {
+        val uri = exportShareUri(sink) ?: run {
+            toast(R.string.msg_no_app_for_link)
+            return
+        }
+        val mime = sink.mime.ifBlank { "application/octet-stream" }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(intent) }.onFailure { toast(R.string.msg_no_app_for_link) }
+    }
+
+    private fun shareSavedExport(sink: ExportSink) {
+        val uri = exportShareUri(sink) ?: run {
+            toast(R.string.msg_no_app_for_link)
+            return
+        }
+        val mime = sink.mime.ifBlank { "application/octet-stream" }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(contentResolver, sink.fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(Intent.createChooser(send, getString(R.string.share_file_chooser))) }
+            .onFailure { toast(R.string.msg_no_app_for_link) }
     }
 
     private fun abortBlobTransfer(transfer: BlobTransfer, @StringRes errorRes: Int?) {
@@ -1856,14 +2370,2298 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
+    // ---------------------------------------------------------------------
+    // Preferences, site profile, and screen-on state
+    // ---------------------------------------------------------------------
+
+    private fun loadPreferences() {
+        desktopSiteEnabled = prefs.getBoolean(PREF_DESKTOP_SITE, false)
+        keepScreenOnEnabled = prefs.getBoolean(PREF_KEEP_SCREEN_ON, false)
+        biometricLockEnabled = prefs.getBoolean(PREF_BIOMETRIC_LOCK, false)
+        lockGraceMs = prefs.getLong(PREF_LOCK_GRACE, DEFAULT_LOCK_GRACE_MS).let { saved ->
+            if (saved in LOCK_GRACE_OPTIONS_MS) saved else DEFAULT_LOCK_GRACE_MS
+        }
+        textZoomPercent = prefs.getInt(PREF_TEXT_ZOOM, DEFAULT_TEXT_ZOOM)
+            .coerceIn(MIN_TEXT_ZOOM, MAX_TEXT_ZOOM)
+        amoledEnabled = prefs.getBoolean(PREF_AMOLED, false)
+        latestReleaseTag = prefs.getString(PREF_UPDATE_LATEST_TAG, null)
+        latestReleaseUrl = prefs.getString(PREF_UPDATE_LATEST_URL, null)
+        latestReleaseApkUrl = prefs.getString(PREF_UPDATE_LATEST_APK_URL, null)
+        latestReleaseShaUrl = prefs.getString(PREF_UPDATE_LATEST_SHA_URL, null)
+        appUnlocked = !biometricLockEnabled
+        autoUnlockPromptPending = biometricLockEnabled
+        if (biometricLockEnabled) {
+            // Show the lock screen immediately instead of holding the splash behind it
+            firstContentReady = true
+        }
+    }
+
+    private fun surfaceColor(): Int = if (amoledEnabled) Color.BLACK else SURFACE_DARK
+
+    private fun applySecurityState() {
+        updateKeepScreenOn()
+        if (biometricLockEnabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        if (biometricLockEnabled && !appUnlocked) {
+            ensureLockOverlay().visibility = View.VISIBLE
+        } else {
+            lockOverlay?.visibility = View.GONE
+        }
+    }
+
+    private fun setAmoledEnabled(enabled: Boolean) {
+        if (amoledEnabled == enabled) return
+        amoledEnabled = enabled
+        prefs.edit { putBoolean(PREF_AMOLED, enabled) }
+        applyAmoledSurfaces()
+    }
+
+    private fun applyAmoledSurfaces() {
+        val surface = surfaceColor()
+        if (::rootContainer.isInitialized) rootContainer.setBackgroundColor(surface)
+        if (::swipeRefreshLayout.isInitialized) swipeRefreshLayout.setBackgroundColor(surface)
+        if (::webView.isInitialized) webView.setBackgroundColor(surface)
+        if (::offlineView.isInitialized) offlineView.setBackgroundColor(surface)
+        lockOverlay?.setBackgroundColor(surface)
+        configuredPopups.forEach { view -> runCatching { view.setBackgroundColor(surface) } }
+        settingsSheetRoot?.background = ContextCompat.getDrawable(
+            this,
+            if (amoledEnabled) R.drawable.bg_sheet_amoled else R.drawable.bg_sheet
+        )
+    }
+
+    private fun alertDialogBuilder(): AlertDialog.Builder =
+        AlertDialog.Builder(
+            this,
+            if (amoledEnabled) R.style.Theme_AntigravityShell_Dialog_Amoled else R.style.Theme_AntigravityShell_Dialog
+        )
+
+    private fun setTextZoomPercent(percent: Int) {
+        val clamped = percent.coerceIn(MIN_TEXT_ZOOM, MAX_TEXT_ZOOM)
+        if (textZoomPercent == clamped) return
+        textZoomPercent = clamped
+        prefs.edit { putInt(PREF_TEXT_ZOOM, clamped) }
+        applyTextZoomToAllWebViews()
+    }
+
+    private fun applyTextZoomToAllWebViews() {
+        if (::webView.isInitialized) runCatching { webView.settings.textZoom = textZoomPercent }
+        configuredPopups.forEach { view -> runCatching { view.settings.textZoom = textZoomPercent } }
+    }
+
+    private fun updateKeepScreenOn() {
+        if (keepScreenOnEnabled || customView != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun setDesktopSiteEnabled(enabled: Boolean) {
+        if (desktopSiteEnabled == enabled) return
+        desktopSiteEnabled = enabled
+        prefs.edit { putBoolean(PREF_DESKTOP_SITE, enabled) }
+        applySiteProfileToAllWebViews(reload = true)
+    }
+
+    private fun applySiteProfileToAllWebViews(reload: Boolean) {
+        val targets = buildList {
+            if (::webView.isInitialized) add(webView)
+            addAll(configuredPopups.toList())
+        }
+        targets.forEach { view ->
+            runCatching {
+                applyChromeIdentitySpoof(view.settings)
+                if (reload) view.reload()
+            }
+        }
+    }
+
+    private fun setKeepScreenOnEnabled(enabled: Boolean) {
+        keepScreenOnEnabled = enabled
+        prefs.edit { putBoolean(PREF_KEEP_SCREEN_ON, enabled) }
+        updateKeepScreenOn()
+    }
+
+    // ---------------------------------------------------------------------
+    // Camera capture (strictly opt-in via image accept types)
+    // ---------------------------------------------------------------------
+
+    private fun canLaunchCameraCapture(action: String = MediaStore.ACTION_IMAGE_CAPTURE): Boolean = runCatching {
+        Intent(action).resolveActivity(packageManager) != null
+    }.getOrDefault(false)
+
+    private fun createCameraCaptureTarget(extension: String = "jpg"): Uri? {
+        return try {
+            val dir = File(cacheDir, "captures").apply { if (!exists()) mkdirs() }
+            val file = File(dir, "capture-${System.currentTimeMillis()}.$extension")
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            pendingCameraCaptureFile = file
+            uri
+        } catch (_: Exception) {
+            pendingCameraCaptureFile = null
+            null
+        }
+    }
+
+    private fun cleanupStaleCameraCaptures() {
+        runCatching {
+            val dir = File(cacheDir, "captures")
+            val cutoff = System.currentTimeMillis() - CAMERA_CAPTURE_TTL_MS
+            dir.listFiles()?.forEach { file -> if (file.lastModified() < cutoff) file.delete() }
+        }
+    }
+
+    private fun clearPendingCameraCapture() {
+        pendingCameraCaptureUri = null
+        pendingCameraCaptureFile?.let { file -> runCatching { if (file.exists()) file.delete() } }
+        pendingCameraCaptureFile = null
+    }
+
+    // ---------------------------------------------------------------------
+    // Notices (dismissible, queued, non-blocking)
+    // ---------------------------------------------------------------------
+
+    private fun createNoticeBanner(): View {
+        val density = resources.displayMetrics.density
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_notice_banner)
+            setPadding((14 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+            elevation = 6 * density
+            visibility = View.GONE
+            alpha = 0f
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply {
+                marginStart = (12 * density).toInt()
+                marginEnd = (12 * density).toInt()
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        noticeText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(TEXT_PRIMARY)
+            setLineSpacing(0f, 1.15f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        noticeAction = TextView(this).apply {
+            textSize = 13f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(ACCENT)
+            gravity = Gravity.CENTER
+            minHeight = (40 * density).toInt()
+            setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            background = resolveSelectableBackground(borderless = true)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissCurrentNotice(primary = true) }
+        }
+        noticeSecondaryAction = TextView(this).apply {
+            textSize = 13f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(ACCENT)
+            gravity = Gravity.CENTER
+            minHeight = (40 * density).toInt()
+            setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            background = resolveSelectableBackground(borderless = true)
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            setOnClickListener { dismissCurrentNotice(secondary = true) }
+        }
+        noticeClose = TextView(this).apply {
+            text = getString(R.string.notice_dismiss_symbol)
+            textSize = 20f
+            setTextColor(TEXT_SECONDARY)
+            gravity = Gravity.CENTER
+            minWidth = (40 * density).toInt()
+            minHeight = (40 * density).toInt()
+            contentDescription = getString(R.string.notice_dismiss)
+            background = resolveSelectableBackground(borderless = true)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissCurrentNotice() }
+        }
+        noticeClose.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        banner.addView(noticeText)
+        banner.addView(noticeSecondaryAction)
+        banner.addView(noticeAction)
+        banner.addView(noticeClose)
+        return banner
+    }
+
+    private fun ensureNoticeBanner(): View {
+        if (!::noticeBanner.isInitialized) {
+            noticeBanner = createNoticeBanner()
+            if (::rootContainer.isInitialized) {
+                rootContainer.addView(noticeBanner, minOf(1, rootContainer.childCount))
+            }
+        }
+        return noticeBanner
+    }
+
+    private fun enqueueNotice(notice: Notice) {
+        noticeQueue.addLast(notice)
+        if (currentNotice != null || !::rootContainer.isInitialized) return
+        ensureNoticeBanner()
+        showNextNotice()
+    }
+
+    private fun showNextNotice() {
+        if (currentNotice != null) return
+        val notice = noticeQueue.removeFirstOrNull() ?: return
+        if (!::noticeBanner.isInitialized) ensureNoticeBanner()
+        currentNotice = notice
+        noticeText.text = notice.message
+        val hasAction = notice.action != null && !notice.actionLabel.isNullOrBlank()
+        val hasSecondary = notice.secondaryAction != null && !notice.secondaryActionLabel.isNullOrBlank()
+        noticeAction.visibility = if (hasAction) View.VISIBLE else View.GONE
+        if (hasAction) noticeAction.text = notice.actionLabel
+        noticeSecondaryAction.visibility = if (hasSecondary) View.VISIBLE else View.GONE
+        if (hasSecondary) noticeSecondaryAction.text = notice.secondaryActionLabel
+        noticeBanner.animate().cancel()
+        noticeBanner.alpha = 0f
+        noticeBanner.translationY = 12f * resources.displayMetrics.density
+        noticeBanner.visibility = View.VISIBLE
+        noticeBanner.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun dismissCurrentNotice(primary: Boolean = false, secondary: Boolean = false) {
+        val notice = currentNotice ?: return
+        currentNotice = null
+        runCatching { notice.onDismiss?.invoke() }
+        if (primary) runCatching { notice.action?.invoke() }
+        if (secondary) runCatching { notice.secondaryAction?.invoke() }
+        if (!::noticeBanner.isInitialized) return
+        noticeBanner.animate().cancel()
+        noticeBanner.animate()
+            .alpha(0f)
+            .translationY(12f * resources.displayMetrics.density)
+            .setDuration(150L)
+            .withEndAction {
+                if (currentNotice == null) {
+                    noticeBanner.visibility = View.GONE
+                    noticeBanner.alpha = 1f
+                    noticeBanner.translationY = 0f
+                    showNextNotice()
+                }
+            }
+            .start()
+    }
+
+    // ---------------------------------------------------------------------
+    // In-app update check (GitHub Releases, non-blocking)
+    // ---------------------------------------------------------------------
+
+    private fun maybeCheckForUpdatesOnLaunch() {
+        if (biometricLockEnabled && !appUnlocked) return
+        val now = System.currentTimeMillis()
+        val lastSuccess = prefs.getLong(PREF_UPDATE_LAST_SUCCESS, 0L)
+        val lastAttempt = prefs.getLong(PREF_UPDATE_LAST_ATTEMPT, 0L)
+        if (now - lastSuccess < UPDATE_CHECK_INTERVAL_MS) return
+        if (now - lastAttempt < UPDATE_RETRY_INTERVAL_MS) return
+        checkForUpdates(silent = true)
+    }
+
+    private fun checkForUpdates(silent: Boolean, callback: ((UpdateOutcome) -> Unit)? = null) {
+        if (callback != null) updateCallbacks.add(callback)
+        if (updateCheckInFlight) return
+        if (!hasInternetNetwork()) {
+            val pending = updateCallbacks.toList()
+            updateCallbacks.clear()
+            pending.forEach { it(UpdateOutcome.Failed) }
+            return
+        }
+        updateCheckInFlight = true
+        prefs.edit { putLong(PREF_UPDATE_LAST_ATTEMPT, System.currentTimeMillis()) }
+        val currentVersion = appVersionName
+        networkExecutor.execute {
+            val release = fetchLatestRelease()
+            val outcome = if (release == null) {
+                UpdateOutcome.Failed
+            } else {
+                prefs.edit {
+                    putLong(PREF_UPDATE_LAST_SUCCESS, System.currentTimeMillis())
+                    putString(PREF_UPDATE_LATEST_TAG, release.tag)
+                    putString(PREF_UPDATE_LATEST_URL, release.pageUrl)
+                    if (release.apkUrl != null) putString(PREF_UPDATE_LATEST_APK_URL, release.apkUrl) else remove(PREF_UPDATE_LATEST_APK_URL)
+                    if (release.sha256Url != null) putString(PREF_UPDATE_LATEST_SHA_URL, release.sha256Url) else remove(PREF_UPDATE_LATEST_SHA_URL)
+                }
+                if (ShellHelpers.isNewerVersion(currentVersion, release.tag)) {
+                    UpdateOutcome.Available(release.tag, release.pageUrl, release.apkUrl, release.sha256Url)
+                } else {
+                    UpdateOutcome.UpToDate(release.tag)
+                }
+            }
+            mainHandler.post {
+                updateCheckInFlight = false
+                val pending = updateCallbacks.toList()
+                updateCallbacks.clear()
+                if (isDestroyed) return@post
+                when (outcome) {
+                    is UpdateOutcome.Available -> {
+                        latestReleaseTag = outcome.tag
+                        latestReleaseUrl = outcome.url
+                        latestReleaseApkUrl = outcome.apkUrl
+                        latestReleaseShaUrl = outcome.sha256Url
+                        ShellApplication.recordEvent(this, "update available ${outcome.tag}")
+                        if (silent) showUpdateNoticeIfNeeded(outcome)
+                    }
+                    is UpdateOutcome.UpToDate -> {
+                        latestReleaseTag = outcome.tag
+                        latestReleaseUrl = null
+                        latestReleaseApkUrl = null
+                        latestReleaseShaUrl = null
+                    }
+                    UpdateOutcome.Failed -> {
+                        ShellApplication.recordEvent(this, "update check failed")
+                    }
+                }
+                pending.forEach { it(outcome) }
+            }
+        }
+    }
+
+    private fun fetchLatestRelease(): ReleaseInfo? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(UPDATE_CHECK_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = HTTP_CONNECT_TIMEOUT_MS
+                readTimeout = HTTP_READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "AntigravityAndroidClient/$appVersionName")
+            }
+            if (connection.responseCode !in 200..299) return null
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val builder = StringBuilder()
+                val buffer = CharArray(4096)
+                var total = 0
+                while (total < MAX_RELEASE_RESPONSE_CHARS) {
+                    val read = reader.read(buffer)
+                    if (read < 0) break
+                    builder.append(buffer, 0, read)
+                    total += read
+                }
+                builder.toString()
+            }
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name").trim()
+            if (tag.isEmpty()) return null
+            val htmlUrl = json.optString("html_url").trim()
+            val pageUrl = if (isGitHubHttpsUrl(htmlUrl)) {
+                htmlUrl
+            } else {
+                "$RELEASES_PAGE_URL/tag/${Uri.encode(tag)}"
+            }
+            var apkUrl: String? = null
+            var shaUrl: String? = null
+            val assets = json.optJSONArray("assets")
+            if (assets != null) {
+                for (index in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(index) ?: continue
+                    val name = asset.optString("name").lowercase(Locale.US)
+                    val assetUrl = asset.optString("browser_download_url").trim()
+                    if (!isGitHubHttpsUrl(assetUrl)) continue
+                    if (name.endsWith(".apk.sha256")) {
+                        shaUrl = assetUrl
+                    } else if (name.endsWith(".apk")) {
+                        apkUrl = assetUrl
+                    }
+                }
+            }
+            ReleaseInfo(tag, pageUrl, apkUrl, shaUrl)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { connection?.disconnect() }
+        }
+    }
+
+    private fun availableUpdate(): UpdateOutcome.Available? {
+        val tag = latestReleaseTag ?: return null
+        val pageUrl = latestReleaseUrl ?: return null
+        if (!ShellHelpers.isNewerVersion(appVersionName, tag)) return null
+        return UpdateOutcome.Available(tag, pageUrl, latestReleaseApkUrl, latestReleaseShaUrl)
+    }
+
+    private fun showUpdateNoticeIfNeeded(outcome: UpdateOutcome.Available) {
+        val dismissedTag = prefs.getString(PREF_UPDATE_DISMISSED_TAG, null)
+        if (dismissedTag == outcome.tag) return
+        val canInstall = !outcome.apkUrl.isNullOrBlank() && !outcome.sha256Url.isNullOrBlank()
+        enqueueNotice(
+            Notice(
+                message = getString(R.string.notice_update_available, outcome.tag),
+                actionLabel = getString(if (canInstall) R.string.notice_action_install else R.string.notice_action_view),
+                action = {
+                    if (canInstall) promptInstallUpdate(outcome) else openExternal(outcome.url.toUri())
+                },
+                onDismiss = { prefs.edit { putString(PREF_UPDATE_DISMISSED_TAG, outcome.tag) } }
+            )
+        )
+    }
+
+    // ---------------------------------------------------------------------
+    // Verified in-app update install (DownloadManager + SHA-256 + signer check)
+    // ---------------------------------------------------------------------
+
+    private fun promptInstallUpdate(update: UpdateOutcome.Available) {
+        if (pendingUpdateInstall != null || installStarting) {
+            toast(R.string.update_download_in_progress)
+            return
+        }
+        val installable = !update.apkUrl.isNullOrBlank() && !update.sha256Url.isNullOrBlank()
+        showTrackedAlertDialog(
+            alertDialogBuilder()
+                .setTitle(getString(R.string.update_install_title, update.tag))
+                .setMessage(if (installable) R.string.update_install_message else R.string.update_install_manual_message)
+                .setPositiveButton(if (installable) R.string.update_install_confirm else R.string.update_release_button) { _, _ ->
+                    if (installable) ensureInstallPermissionAndDownload(update) else openExternal(update.url.toUri())
+                }
+                .setNeutralButton(R.string.update_install_release_page) { _, _ -> openExternal(update.url.toUri()) }
+                .setNegativeButton(android.R.string.cancel, null)
+        )
+    }
+
+    private fun ensureInstallPermissionAndDownload(update: UpdateOutcome.Available) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            awaitingInstallPermission = update
+            showTrackedAlertDialog(
+                alertDialogBuilder()
+                    .setTitle(R.string.update_permission_title)
+                    .setMessage(R.string.update_permission_message)
+                    .setPositiveButton(R.string.update_permission_open) { _, _ -> openInstallPermissionSettings() }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> awaitingInstallPermission = null }
+                    .setOnCancelListener { awaitingInstallPermission = null }
+                    .setCancelable(true)
+            )
+            return
+        }
+        startVerifiedUpdateDownload(update)
+    }
+
+    private fun openInstallPermissionSettings() {
+        ignoreNextStopForLock = true
+        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri())
+        if (runCatching { startActivity(intent) }.isFailure) {
+            val fallback = Intent(Settings.ACTION_SECURITY_SETTINGS)
+            if (runCatching { startActivity(fallback) }.isFailure) {
+                ignoreNextStopForLock = false
+                toast(R.string.msg_no_app_for_link)
+            }
+        }
+    }
+
+    private fun startVerifiedUpdateDownload(update: UpdateOutcome.Available) {
+        val apkUrl = update.apkUrl
+        val shaUrl = update.sha256Url
+        if (apkUrl.isNullOrBlank() || shaUrl.isNullOrBlank()) {
+            openExternal(update.url.toUri())
+            return
+        }
+        if (pendingUpdateInstall != null || installStarting) {
+            toast(R.string.update_download_in_progress)
+            return
+        }
+        if (!isGitHubHttpsUrl(apkUrl) || !isGitHubHttpsUrl(shaUrl)) {
+            toast(R.string.update_verify_failed)
+            return
+        }
+        installStarting = true
+        networkExecutor.execute {
+            val checksum = fetchRemoteText(shaUrl, UPDATE_CHECKSUM_MAX_CHARS)
+                ?.let { ShellHelpers.parseSha256Checksum(it) }
+            mainHandler.post {
+                installStarting = false
+                if (isDestroyed || isFinishing) return@post
+                if (checksum == null) {
+                    ShellApplication.recordEvent(this, "update checksum fetch failed for ${update.tag}")
+                    toast(R.string.update_checksum_failed)
+                    return@post
+                }
+                enqueueUpdateDownload(update, apkUrl, checksum)
+            }
+        }
+    }
+
+    private fun fetchRemoteText(rawUrl: String, maxChars: Int): String? {
+        if (!isGitHubHttpsUrl(rawUrl)) return null
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = HTTP_CONNECT_TIMEOUT_MS
+                readTimeout = HTTP_READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "AntigravityAndroidClient/$appVersionName")
+                setRequestProperty("Accept", "text/plain, application/octet-stream")
+            }
+            if (connection.responseCode !in 200..299) return null
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val buffer = CharArray(1024)
+                val builder = StringBuilder()
+                var total = 0
+                while (total < maxChars) {
+                    val read = reader.read(buffer)
+                    if (read < 0) break
+                    val allowed = minOf(read, maxChars - total)
+                    builder.append(buffer, 0, allowed)
+                    total += allowed
+                }
+                builder.toString()
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { connection?.disconnect() }
+        }
+    }
+
+    private fun isGitHubHttpsUrl(raw: String?): Boolean {
+        val uri = runCatching { raw?.toUri() }.getOrNull() ?: return false
+        return uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals("github.com", ignoreCase = true)
+    }
+
+    private fun enqueueUpdateDownload(
+        update: UpdateOutcome.Available,
+        apkUrl: String,
+        expectedSha256: String
+    ) {
+        try {
+            val dm = getSystemService(DownloadManager::class.java)
+            val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            if (dm == null || dir == null) {
+                toast(R.string.update_download_failed)
+                return
+            }
+            if (!dir.exists()) dir.mkdirs()
+            val safeTag = ShellHelpers.sanitizeFileName(update.tag, "update")
+            val target = File(dir, "antigravity-update-$safeTag.apk")
+            runCatching { if (target.exists()) target.delete() }
+            val request = DownloadManager.Request(apkUrl.toUri()).apply {
+                setTitle(getString(R.string.app_name))
+                setMimeType("application/vnd.android.package-archive")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, target.name)
+            }
+            val id = dm.enqueue(request)
+            pendingUpdateInstall = PendingUpdateInstall(update.tag, id, expectedSha256, target, update.url)
+            ShellApplication.recordEvent(this, "update download started ${update.tag}")
+            toast(R.string.update_download_started)
+        } catch (_: Exception) {
+            ShellApplication.recordEvent(this, "update download failed to start")
+            toast(R.string.update_download_failed)
+        }
+    }
+
+    private fun handleUpdateDownloadComplete(pending: PendingUpdateInstall) {
+        val dm = getSystemService(DownloadManager::class.java)
+        val status = runCatching {
+            dm?.query(DownloadManager.Query().setFilterById(pending.downloadId))?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                } else {
+                    -1
+                }
+            } ?: -1
+        }.getOrDefault(-1)
+        if (status != DownloadManager.STATUS_SUCCESSFUL) {
+            pendingUpdateInstall = null
+            ShellApplication.recordEvent(this, "update download failed status=$status")
+            toast(R.string.update_download_failed)
+            return
+        }
+        ioExecutor.execute {
+            val result = verifyDownloadedUpdate(pending)
+            mainHandler.post {
+                pendingUpdateInstall = null
+                if (isDestroyed || isFinishing) return@post
+                when (result) {
+                    is UpdateVerifyResult.Ready -> launchVerifiedInstaller(result.file, pending.releaseUrl)
+                    UpdateVerifyResult.ChecksumMismatch -> {
+                        runCatching { pending.file.delete() }
+                        ShellApplication.recordEvent(this, "update checksum mismatch ${pending.tag}")
+                        showUpdateInstallError(R.string.update_checksum_failed, pending.releaseUrl)
+                    }
+                    UpdateVerifyResult.SignatureMismatch -> {
+                        runCatching { pending.file.delete() }
+                        ShellApplication.recordEvent(this, "update signature mismatch ${pending.tag}")
+                        showUpdateInstallError(R.string.update_signature_failed, pending.releaseUrl)
+                    }
+                    UpdateVerifyResult.InvalidPackage -> {
+                        runCatching { pending.file.delete() }
+                        ShellApplication.recordEvent(this, "update invalid package ${pending.tag}")
+                        showUpdateInstallError(R.string.update_invalid_package, pending.releaseUrl)
+                    }
+                    UpdateVerifyResult.IoError -> {
+                        ShellApplication.recordEvent(this, "update verify io error ${pending.tag}")
+                        showUpdateInstallError(R.string.update_verify_failed, pending.releaseUrl)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun verifyDownloadedUpdate(pending: PendingUpdateInstall): UpdateVerifyResult {
+        return try {
+            if (!pending.file.exists()) return UpdateVerifyResult.IoError
+            val actual = MessageDigest.getInstance("SHA-256").let { digest ->
+                pending.file.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                ShellHelpers.bytesToHex(digest.digest())
+            }
+            if (!actual.equals(pending.expectedSha256, ignoreCase = true)) {
+                return UpdateVerifyResult.ChecksumMismatch
+            }
+            @Suppress("DEPRECATION")
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val archive = packageManager.getPackageArchiveInfo(pending.file.absolutePath, flags)
+                ?: return UpdateVerifyResult.InvalidPackage
+            if (archive.packageName != packageName) return UpdateVerifyResult.InvalidPackage
+            if (packageVersionCode(archive) <= appVersionCode()) return UpdateVerifyResult.InvalidPackage
+            val archiveDigest = signingCertSha256(archive) ?: return UpdateVerifyResult.SignatureMismatch
+            val currentDigest = signingCertSha256(packageManager.getPackageInfo(packageName, flags))
+                ?: return UpdateVerifyResult.SignatureMismatch
+            if (!archiveDigest.equals(currentDigest, ignoreCase = true)) {
+                return UpdateVerifyResult.SignatureMismatch
+            }
+            UpdateVerifyResult.Ready(pending.file)
+        } catch (_: Exception) {
+            UpdateVerifyResult.IoError
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signingCertSha256(info: PackageInfo): String? {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return null
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            info.signatures
+        }
+        val first = signatures?.firstOrNull() ?: return null
+        return ShellHelpers.sha256Hex(first.toByteArray())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun packageVersionCode(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
+    private fun launchVerifiedInstaller(file: File, releaseUrl: String) {
+        try {
+            val apkUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ignoreNextStopForLock = true
+            startActivity(intent)
+            ShellApplication.recordEvent(this, "update installer launched")
+        } catch (_: Exception) {
+            ignoreNextStopForLock = false
+            ShellApplication.recordEvent(this, "update installer unavailable")
+            showUpdateInstallError(R.string.update_install_unavailable, releaseUrl)
+        }
+    }
+
+    private fun showUpdateInstallError(@StringRes messageRes: Int, releaseUrl: String) {
+        if (isFinishing || isDestroyed) return
+        showTrackedAlertDialog(
+            alertDialogBuilder()
+                .setTitle(R.string.update_error_title)
+                .setMessage(messageRes)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.update_release_button) { _, _ -> openExternal(releaseUrl.toUri()) }
+        )
+    }
+
+    // ---------------------------------------------------------------------
+    // WebView version floor warning
+    // ---------------------------------------------------------------------
+
+    private fun maybeCheckWebViewFloor() {
+        val info = runCatching { WebViewCompat.getCurrentWebViewPackage(this) }.getOrNull() ?: return
+        val versionName = info.versionName ?: return
+        val major = ShellHelpers.parseMajorVersion(versionName)
+        if (major <= 0 || major >= MIN_WEBVIEW_MAJOR) return
+        if (prefs.getInt(PREF_WEBVIEW_DISMISSED_MAJOR, -1) == major) return
+        enqueueNotice(
+            Notice(
+                message = getString(R.string.notice_webview_outdated, versionName),
+                actionLabel = getString(R.string.notice_webview_action),
+                action = { openWebViewUpdate(info.packageName) },
+                onDismiss = { prefs.edit { putInt(PREF_WEBVIEW_DISMISSED_MAJOR, major) } }
+            )
+        )
+    }
+
+    private fun openWebViewUpdate(webViewPackage: String) {
+        val market = Intent(Intent.ACTION_VIEW, "market://details?id=$webViewPackage".toUri())
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        if (runCatching { startActivity(market) }.isSuccess) return
+        openExternal("https://play.google.com/store/apps/details?id=$webViewPackage".toUri())
+    }
+
+    // ---------------------------------------------------------------------
+    // Find in page, page actions, dynamic shortcuts, Custom Tabs warmup
+    // ---------------------------------------------------------------------
+
+    private fun openFindBar() {
+        if (biometricLockEnabled && !appUnlocked) return
+        if (customView != null || offlineShown || isFinishing || isDestroyed) return
+        val bar = ensureFindBar()
+        if (bar.visibility != View.VISIBLE) {
+            bar.animate().cancel()
+            bar.alpha = 0f
+            bar.translationY = -8f * resources.displayMetrics.density
+            bar.visibility = View.VISIBLE
+            bar.animate().alpha(1f).translationY(0f).setDuration(160L).start()
+            updateBackCallbackState()
+        }
+        val input = findInput
+        if (input != null) {
+            input.requestFocus()
+            input.selectAll()
+            mainHandler.post {
+                getSystemService(InputMethodManager::class.java)
+                    ?.showSoftInput(input, 0)
+            }
+        }
+    }
+
+    private fun ensureFindBar(): View {
+        val existing = findBar
+        if (existing != null) return existing
+        val density = resources.displayMetrics.density
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_notice_banner)
+            elevation = 8 * density
+            setPadding((14 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+            visibility = View.GONE
+            alpha = 0f
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            ).apply {
+                marginStart = (10 * density).toInt()
+                marginEnd = (10 * density).toInt()
+                topMargin = (8 * density).toInt()
+            }
+        }
+        val input = EditText(this).apply {
+            hint = getString(R.string.find_hint)
+            setHintTextColor(TEXT_TERTIARY)
+            setTextColor(TEXT_PRIMARY)
+            textSize = 15f
+            isSingleLine = true
+            background = null
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    webView.findNext(true)
+                    true
+                } else {
+                    false
+                }
+            }
+            doAfterTextChanged { text ->
+                val query = text?.toString().orEmpty()
+                if (query.isEmpty()) {
+                    webView.clearMatches()
+                    findStatus?.text = ""
+                } else {
+                    webView.findAllAsync(query)
+                }
+            }
+        }
+        val status = TextView(this).apply {
+            textSize = 12f
+            setTextColor(TEXT_SECONDARY)
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = (6 * density).toInt()
+                marginEnd = (4 * density).toInt()
+            }
+        }
+        val prev = createFindButton(R.string.find_prev_symbol, R.string.find_prev) { webView.findNext(false) }
+        val next = createFindButton(R.string.find_next_symbol, R.string.find_next) { webView.findNext(true) }
+        val close = createFindButton(R.string.find_close_symbol, R.string.find_close) { closeFindBar() }
+        bar.addView(input)
+        bar.addView(status)
+        bar.addView(prev)
+        bar.addView(next)
+        bar.addView(close)
+        findBar = bar
+        findInput = input
+        findStatus = status
+        if (::rootContainer.isInitialized) {
+            rootContainer.addView(bar, minOf(1, rootContainer.childCount))
+        }
+        return bar
+    }
+
+    private fun createFindButton(
+        @StringRes labelRes: Int,
+        @StringRes descriptionRes: Int,
+        onClick: () -> Unit
+    ): TextView {
+        val density = resources.displayMetrics.density
+        return TextView(this).apply {
+            text = getString(labelRes)
+            textSize = 20f
+            setTextColor(TEXT_PRIMARY)
+            gravity = Gravity.CENTER
+            minWidth = (40 * density).toInt()
+            minHeight = (40 * density).toInt()
+            contentDescription = getString(descriptionRes)
+            background = resolveSelectableBackground(borderless = true)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun updateFindStatus(totalMatches: Int, activeMatchOrdinal: Int) {
+        val status = findStatus ?: return
+        status.text = when {
+            totalMatches > 0 -> getString(R.string.find_match_status, activeMatchOrdinal + 1, totalMatches)
+            findInput?.text?.isNotEmpty() == true -> getString(R.string.find_no_matches)
+            else -> ""
+        }
+    }
+
+    private fun closeFindBar(hideKeyboard: Boolean = false) {
+        val bar = findBar ?: return
+        if (findInput?.text?.isNotEmpty() == true) {
+            webView.clearMatches()
+        }
+        val input = findInput
+        val imm = getSystemService(InputMethodManager::class.java)
+        if (input != null) {
+            imm?.hideSoftInputFromWindow(input.windowToken, 0)
+            input.setText("")
+            input.clearFocus()
+        }
+        if (hideKeyboard) {
+            imm?.hideSoftInputFromWindow(bar.windowToken, 0)
+        }
+        findStatus?.text = ""
+        bar.animate().cancel()
+        bar.visibility = View.GONE
+        bar.alpha = 0f
+        updateBackCallbackState()
+    }
+
+    private fun currentPageUrl(): String {
+        val current = if (::webView.isInitialized) webView.url else null
+        return current?.takeIf { it.startsWith("https://") } ?: lastLoadedUrl
+    }
+
+    private fun shareCurrentPage() {
+        if (biometricLockEnabled && !appUnlocked) {
+            pendingShortcutActionAfterUnlock = ACTION_SHARE_PAGE
+            return
+        }
+        val url = currentPageUrl()
+        if (url.isBlank()) {
+            toast(R.string.msg_unsupported_link)
+            return
+        }
+        val title = (if (::webView.isInitialized) webView.title else null)
+            ?.takeIf { it.isNotBlank() }
+            ?: getString(R.string.app_name)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, "$title\n$url")
+        }
+        runCatching { startActivity(Intent.createChooser(send, getString(R.string.share_page_chooser))) }
+            .onFailure { toast(R.string.msg_no_app_for_link) }
+    }
+
+    private fun openCurrentPageInBrowser() {
+        if (biometricLockEnabled && !appUnlocked) {
+            pendingShortcutActionAfterUnlock = ACTION_OPEN_EXTERNAL_PAGE
+            return
+        }
+        val url = currentPageUrl()
+        if (!url.startsWith("https://")) {
+            toast(R.string.msg_unsupported_link)
+            return
+        }
+        openInBrowserExternally(url.toUri())
+    }
+
+    private fun performSharePageAction() {
+        shareCurrentPage()
+    }
+
+    private fun performOpenExternalPageAction() {
+        openCurrentPageInBrowser()
+    }
+
+    private fun updateDynamicShortcuts() {
+        if (!::webView.isInitialized) return
+        val url = webView.url?.takeIf { it.startsWith("https://") } ?: lastLoadedUrl
+        val title = webView.title?.trim().orEmpty()
+        val signature = "$url|$title"
+        if (signature == lastShortcutSignature) return
+        lastShortcutSignature = signature
+        runCatching {
+            val shareLong = if (title.isNotBlank()) {
+                getString(R.string.shortcut_share_titled, title.take(28))
+            } else {
+                getString(R.string.shortcut_share_long)
+            }
+            val shortcuts = listOf(
+                ShortcutInfoCompat.Builder(this, "share_page")
+                    .setShortLabel(getString(R.string.shortcut_share_short))
+                    .setLongLabel(shareLong)
+                    .setIcon(IconCompat.createWithResource(this, R.drawable.ic_share_shortcut))
+                    .setIntent(shortcutIntent(ACTION_SHARE_PAGE))
+                    .build(),
+                ShortcutInfoCompat.Builder(this, "open_browser")
+                    .setShortLabel(getString(R.string.shortcut_open_short))
+                    .setLongLabel(getString(R.string.shortcut_open_long))
+                    .setIcon(IconCompat.createWithResource(this, R.drawable.ic_open_browser_shortcut))
+                    .setIntent(shortcutIntent(ACTION_OPEN_EXTERNAL_PAGE))
+                    .build(),
+                ShortcutInfoCompat.Builder(this, "reload_fresh")
+                    .setShortLabel(getString(R.string.shortcut_reload_short))
+                    .setLongLabel(getString(R.string.shortcut_reload_long))
+                    .setIcon(IconCompat.createWithResource(this, R.drawable.ic_launcher_foreground))
+                    .setIntent(shortcutIntent(ACTION_RELOAD_FRESH))
+                    .build(),
+                ShortcutInfoCompat.Builder(this, "settings")
+                    .setShortLabel(getString(R.string.shortcut_settings_short))
+                    .setLongLabel(getString(R.string.shortcut_settings_long))
+                    .setIcon(IconCompat.createWithResource(this, R.drawable.ic_settings_shortcut))
+                    .setIntent(shortcutIntent(ACTION_OPEN_SETTINGS))
+                    .build()
+            )
+            val limit = ShortcutManagerCompat.getMaxShortcutCountPerActivity(this)
+            ShortcutManagerCompat.setDynamicShortcuts(
+                this,
+                if (limit > 0) shortcuts.take(limit) else shortcuts
+            )
+        }
+    }
+
+    private fun shortcutIntent(action: String): Intent =
+        Intent(this, MainActivity::class.java).apply {
+            this.action = action
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+
+    private fun reportShortcutUsage(intent: Intent?) {
+        val id = when (intent?.action) {
+            ACTION_RELOAD_FRESH -> "reload_fresh"
+            ACTION_OPEN_SETTINGS -> "settings"
+            ACTION_SHARE_PAGE -> "share_page"
+            ACTION_OPEN_EXTERNAL_PAGE -> "open_browser"
+            else -> null
+        } ?: return
+        runCatching { ShortcutManagerCompat.reportShortcutUsed(this, id) }
+    }
+
+    private fun warmupCustomTabs() {
+        if (customTabsWarmupStarted || isFinishing || isDestroyed) return
+        if (biometricLockEnabled && !appUnlocked) return
+        customTabsWarmupStarted = true
+        val browserPackage = runCatching { CustomTabsClient.getPackageName(this, null) }.getOrNull() ?: return
+        val connection = object : CustomTabsServiceConnection() {
+            override fun onCustomTabsServiceConnected(name: ComponentName, client: CustomTabsClient) {
+                runCatching { client.warmup(0L) }
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) = Unit
+        }
+        customTabsWarmupConnection = connection
+        customTabsWarmupBound = runCatching {
+            CustomTabsClient.bindCustomTabsService(this, browserPackage, connection)
+        }.getOrDefault(false)
+        if (!customTabsWarmupBound) customTabsWarmupConnection = null
+    }
+
+    private fun unbindCustomTabsWarmup() {
+        val connection = customTabsWarmupConnection
+        customTabsWarmupConnection = null
+        if (customTabsWarmupBound && connection != null) {
+            runCatching { unbindService(connection) }
+        }
+        customTabsWarmupBound = false
+    }
+
+    // ---------------------------------------------------------------------
+    // Per-origin microphone consent
+    // ---------------------------------------------------------------------
+
+    private fun handleTrustedAudioRequest(request: PermissionRequest, origin: String) {
+        if (origin in sessionMicOrigins) {
+            ShellApplication.recordEvent(this, "mic granted for session $origin")
+            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            return
+        }
+        if (pendingAudioConsent != null) {
+            request.deny()
+            return
+        }
+        if (isFinishing || isDestroyed) {
+            request.deny()
+            return
+        }
+        pendingAudioConsent = PendingMicConsent(request, origin)
+        val host = runCatching { origin.toUri().host }.getOrNull()?.takeIf { it.isNotBlank() } ?: origin
+        val builder = alertDialogBuilder()
+            .setTitle(getString(R.string.mic_prompt_title, host))
+            .setMessage(R.string.mic_prompt_message)
+            .setPositiveButton(R.string.mic_allow_once) { _, _ ->
+                val pending = pendingAudioConsent
+                pendingAudioConsent = null
+                if (pending != null) {
+                    ShellApplication.recordEvent(this, "mic allowed once for ${pending.origin}")
+                    pending.request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                }
+            }
+            .setNeutralButton(R.string.mic_allow_session) { _, _ ->
+                val pending = pendingAudioConsent
+                pendingAudioConsent = null
+                if (pending != null) {
+                    sessionMicOrigins.add(pending.origin)
+                    settingsMicSummary?.text = micResetSummary()
+                    ShellApplication.recordEvent(this, "mic allowed for session ${pending.origin}")
+                    pending.request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                }
+            }
+            .setNegativeButton(R.string.mic_deny) { _, _ ->
+                val pending = pendingAudioConsent
+                pendingAudioConsent = null
+                if (pending != null) {
+                    ShellApplication.recordEvent(this, "mic denied for ${pending.origin}")
+                    pending.request.deny()
+                }
+            }
+            .setOnCancelListener {
+                val pending = pendingAudioConsent
+                pendingAudioConsent = null
+                if (pending != null) {
+                    ShellApplication.recordEvent(this, "mic prompt dismissed for ${pending.origin}")
+                    pending.request.deny()
+                }
+            }
+            .setCancelable(true)
+        runCatching { showTrackedAlertDialog(builder) }.onFailure {
+            val pending = pendingAudioConsent
+            pendingAudioConsent = null
+            pending?.request?.deny()
+        }
+    }
+
+    private fun sanitizedUrlForLog(raw: String?): String {
+        if (raw.isNullOrBlank()) return "unknown"
+        val uri = runCatching { raw.toUri() }.getOrNull() ?: return "unknown"
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        if (scheme != "https" && scheme != "http") return "unknown"
+        return runCatching {
+            uri.buildUpon().clearQuery().fragment(null).build().toString().take(120)
+        }.getOrDefault("unknown")
+    }
+
+    // ---------------------------------------------------------------------
+    // Optional app lock (BiometricPrompt + device credential fallback)
+    // ---------------------------------------------------------------------
+
+    private fun createLockOverlay(): View {
+        val density = resources.displayMetrics.density
+        val verticalPad = (32 * density).toInt()
+        val minHorizontalPad = (24 * density).toInt()
+        val horizontalPad = maxOf(
+            minHorizontalPad,
+            (resources.displayMetrics.widthPixels - (360 * density).toInt()) / 2
+        )
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(surfaceColor())
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(horizontalPad, verticalPad, horizontalPad, verticalPad)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val emblem = FrameLayout(this).apply {
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_emblem_circle)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams((76 * density).toInt(), (76 * density).toInt())
+        }
+        emblem.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_lock)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = FrameLayout.LayoutParams(
+                (34 * density).toInt(),
+                (34 * density).toInt(),
+                Gravity.CENTER
+            )
+        })
+        val title = TextView(this).apply {
+            text = getString(R.string.lock_title)
+            textSize = 22f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(TEXT_PRIMARY)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (22 * density).toInt() }
+        }
+        val detail = TextView(this).apply {
+            text = getString(R.string.lock_message)
+            textSize = 15f
+            setTextColor(TEXT_SECONDARY)
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.25f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * density).toInt() }
+        }
+        val buttonHPad = (24 * density).toInt()
+        val buttonVPad = (14 * density).toInt()
+        val buttonHeight = (52 * density).toInt()
+        val unlockButton = Button(this).apply {
+            text = getString(R.string.action_unlock)
+            isAllCaps = false
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(SURFACE_DARK)
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_button_primary)
+            backgroundTintList = null
+            minHeight = buttonHeight
+            minimumHeight = buttonHeight
+            setPadding(buttonHPad, buttonVPad, buttonHPad, buttonVPad)
+            stateListAnimator = null
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (28 * density).toInt() }
+            setOnClickListener { attemptUnlock() }
+        }
+        val credentialButton = Button(this).apply {
+            text = getString(R.string.action_use_screen_lock)
+            isAllCaps = false
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(TEXT_PRIMARY)
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_button_secondary)
+            backgroundTintList = null
+            minHeight = buttonHeight
+            minimumHeight = buttonHeight
+            setPadding(buttonHPad, buttonVPad, buttonHPad, buttonVPad)
+            stateListAnimator = null
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (12 * density).toInt() }
+            setOnClickListener { launchDeviceCredential(CredentialAction.Unlock) }
+        }
+        content.addView(emblem)
+        content.addView(title)
+        content.addView(detail)
+        content.addView(unlockButton)
+        content.addView(credentialButton)
+        scroll.addView(content)
+        return scroll
+    }
+
+    private fun registerScreenOffReceiverIfNeeded() {
+        if (!biometricLockEnabled || screenReceiverRegistered || isDestroyed) return
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            screenReceiverRegistered = true
+        }
+    }
+
+    private fun ensureLockOverlay(): View {
+        val existing = lockOverlay
+        if (existing != null) return existing
+        val created = createLockOverlay()
+        lockOverlay = created
+        if (::rootContainer.isInitialized) rootContainer.addView(created)
+        return created
+    }
+
+    private fun showLockOverlay() {
+        ensureLockOverlay().visibility = View.VISIBLE
+    }
+
+    private fun hideLockOverlay() {
+        lockOverlay?.let { if (it.visibility != View.GONE) it.visibility = View.GONE }
+    }
+
+    private fun lockNow(promptNow: Boolean) {
+        if (!biometricLockEnabled) return
+        backgroundedAt = 0L
+        appUnlocked = false
+        autoUnlockPromptPending = true
+        closeFindBar(hideKeyboard = true)
+        dismissSettingsSheet()
+        dismissActivePopups()
+        dismissTrackedAlertDialogs()
+        showLockOverlay()
+        if (promptNow) {
+            autoUnlockPromptPending = false
+            mainHandler.post {
+                if (!isFinishing && !isDestroyed && biometricLockEnabled && !appUnlocked && pendingCredentialAction == null) {
+                    attemptUnlock()
+                }
+            }
+        }
+    }
+
+    private fun completeUnlock() {
+        appUnlocked = true
+        autoUnlockPromptPending = false
+        hideLockOverlay()
+        kickWebViewDraw()
+        if (pendingOpenSettingsAfterUnlock) {
+            pendingOpenSettingsAfterUnlock = false
+            mainHandler.post { openSettingsSheet() }
+        }
+        pendingShortcutActionAfterUnlock?.let { action ->
+            pendingShortcutActionAfterUnlock = null
+            mainHandler.post {
+                when (action) {
+                    ACTION_SHARE_PAGE -> shareCurrentPage()
+                    ACTION_OPEN_EXTERNAL_PAGE -> openCurrentPageInBrowser()
+                }
+            }
+        }
+        maybeCheckForUpdatesOnLaunch()
+    }
+
+    private fun biometricAuthenticators(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
+        }
+
+    private fun canUseBiometrics(): Boolean = runCatching {
+        BiometricManager.from(this).canAuthenticate(biometricAuthenticators()) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrDefault(false)
+
+    private fun isDeviceSecure(): Boolean = runCatching {
+        getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+    }.getOrDefault(false)
+
+    private fun isUserCancelError(errorCode: Int): Boolean =
+        errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+            errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+            errorCode == BiometricPrompt.ERROR_CANCELED
+
+    private fun authenticateWithBiometrics(
+        @StringRes titleRes: Int,
+        @StringRes subtitleRes: Int,
+        onSuccess: () -> Unit,
+        onError: (Int, CharSequence) -> Unit
+    ) {
+        if (biometricPromptBusy) {
+            onError(BiometricPrompt.ERROR_HW_UNAVAILABLE, "")
+            return
+        }
+        if (!canUseBiometrics()) {
+            onError(BiometricPrompt.ERROR_HW_UNAVAILABLE, "")
+            return
+        }
+        if (isFinishing || isDestroyed) return
+        biometricPromptBusy = true
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    biometricPromptBusy = false
+                    onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    biometricPromptBusy = false
+                    onError(errorCode, errString)
+                }
+            }
+        )
+        val infoBuilder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(getString(titleRes))
+            .setSubtitle(getString(subtitleRes))
+            .setAllowedAuthenticators(biometricAuthenticators())
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            infoBuilder.setNegativeButtonText(getString(android.R.string.cancel))
+        }
+        runCatching { prompt.authenticate(infoBuilder.build()) }.onFailure {
+            biometricPromptBusy = false
+            onError(BiometricPrompt.ERROR_HW_UNAVAILABLE, it.message.orEmpty())
+        }
+    }
+
+    private fun attemptUnlock() {
+        if (!biometricLockEnabled || appUnlocked) return
+        if (canUseBiometrics()) {
+            authenticateWithBiometrics(
+                R.string.lock_prompt_title,
+                R.string.lock_prompt_subtitle,
+                onSuccess = { completeUnlock() },
+                onError = { code, _ ->
+                    if (isUserCancelError(code)) return@authenticateWithBiometrics
+                    if (isDeviceSecure()) {
+                        launchDeviceCredential(CredentialAction.Unlock)
+                    } else {
+                        setBiometricLockPreference(false)
+                        completeUnlock()
+                    }
+                }
+            )
+        } else if (isDeviceSecure()) {
+            launchDeviceCredential(CredentialAction.Unlock)
+        } else {
+            // Screen lock was removed after enabling app lock: don't strand the user
+            setBiometricLockPreference(false)
+            completeUnlock()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchDeviceCredential(action: CredentialAction) {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val intent = runCatching {
+            keyguard?.createConfirmDeviceCredentialIntent(
+                getString(R.string.lock_prompt_title),
+                getString(R.string.lock_prompt_subtitle)
+            )
+        }.getOrNull()
+        if (intent == null) {
+            handleCredentialUnavailable(action)
+            return
+        }
+        ignoreNextStopForLock = true
+        pendingCredentialAction = action
+        autoUnlockPromptPending = false
+        runCatching { deviceCredentialLauncher.launch(intent) }.onFailure {
+            ignoreNextStopForLock = false
+            pendingCredentialAction = null
+            handleCredentialUnavailable(action)
+        }
+    }
+
+    private fun handleCredentialUnavailable(action: CredentialAction) {
+        when (action) {
+            CredentialAction.EnableLock -> {
+                toast(R.string.msg_set_screen_lock_first)
+                resetLockSwitch()
+            }
+            CredentialAction.ClearData -> showClearSiteDataConfirm()
+            CredentialAction.Unlock -> {
+                setBiometricLockPreference(false)
+                completeUnlock()
+            }
+        }
+    }
+
+    private fun requestEnableBiometricLock() {
+        if (biometricLockEnabled) return
+        if (!isDeviceSecure()) {
+            toast(R.string.msg_set_screen_lock_first)
+            resetLockSwitch()
+            return
+        }
+        if (canUseBiometrics()) {
+            authenticateWithBiometrics(
+                R.string.lock_enable_title,
+                R.string.lock_enable_subtitle,
+                onSuccess = {
+                    setBiometricLockPreference(true)
+                    appUnlocked = true
+                    toast(R.string.msg_app_lock_enabled)
+                },
+                onError = { code, _ ->
+                    if (isUserCancelError(code)) {
+                        resetLockSwitch()
+                    } else if (isDeviceSecure()) {
+                        launchDeviceCredential(CredentialAction.EnableLock)
+                    } else {
+                        toast(R.string.msg_set_screen_lock_first)
+                        resetLockSwitch()
+                    }
+                }
+            )
+        } else {
+            launchDeviceCredential(CredentialAction.EnableLock)
+        }
+    }
+
+    private fun setBiometricLockPreference(enabled: Boolean) {
+        val changed = biometricLockEnabled != enabled
+        biometricLockEnabled = enabled
+        prefs.edit { putBoolean(PREF_BIOMETRIC_LOCK, enabled) }
+        if (enabled) {
+            appUnlocked = true
+            autoUnlockPromptPending = false
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            registerScreenOffReceiverIfNeeded()
+        } else {
+            appUnlocked = true
+            autoUnlockPromptPending = false
+            backgroundedAt = 0L
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            hideLockOverlay()
+            if (screenReceiverRegistered) {
+                runCatching { unregisterReceiver(screenOffReceiver) }
+                screenReceiverRegistered = false
+            }
+        }
+        if (changed) {
+            ShellApplication.recordEvent(this, if (enabled) "app lock enabled" else "app lock disabled")
+        }
+    }
+
+    private fun disableBiometricLock() {
+        if (!biometricLockEnabled) return
+        setBiometricLockPreference(false)
+        toast(R.string.msg_app_lock_disabled)
+    }
+
+    private fun resetLockSwitch() {
+        val toggle = settingsLockSwitch ?: return
+        if (!toggle.isChecked) return
+        updatingSettingsSwitch = true
+        toggle.isChecked = false
+        updatingSettingsSwitch = false
+    }
+
+    // ---------------------------------------------------------------------
+    // Settings bottom sheet (chrome-free: launcher shortcut or Ctrl/Cmd+,)
+    // ---------------------------------------------------------------------
+
+    private fun dismissActivePopups() {
+        activePopups.toList().forEach { dialog -> runCatching { if (dialog.isShowing) dialog.dismiss() } }
+    }
+
+    private fun dismissTrackedAlertDialogs() {
+        trackedAlertDialogs.toList().forEach { dialog ->
+            // cancel() (not dismiss()) ensures JS dialog OnCancelListeners resolve pending page callbacks
+            runCatching { if (dialog.isShowing) dialog.cancel() }
+        }
+        trackedAlertDialogs.clear()
+    }
+
+    private fun showTrackedAlertDialog(builder: AlertDialog.Builder): AlertDialog {
+        val dialog = builder.show()
+        trackedAlertDialogs.add(dialog)
+        dialog.setOnDismissListener { trackedAlertDialogs.remove(dialog) }
+        return dialog
+    }
+
+    private fun dismissSettingsSheet() {
+        val dialog = settingsDialog ?: return
+        settingsDialog = null
+        settingsSheetRoot = null
+        settingsLockSwitch = null
+        settingsLockGraceSummary = null
+        settingsMicSummary = null
+        runCatching { if (dialog.isShowing) dialog.dismiss() }
+    }
+
+    private fun resolveSelectableBackground(borderless: Boolean = false): Drawable? {
+        val attr = if (borderless) {
+            android.R.attr.selectableItemBackgroundBorderless
+        } else {
+            android.R.attr.selectableItemBackground
+        }
+        val value = TypedValue()
+        return if (theme.resolveAttribute(attr, value, true)) {
+            ContextCompat.getDrawable(this, value.resourceId)
+        } else {
+            null
+        }
+    }
+
+    private fun addSectionHeader(container: LinearLayout, @StringRes titleRes: Int) {
+        val density = resources.displayMetrics.density
+        val header = TextView(this).apply {
+            text = getString(titleRes).uppercase(Locale.US)
+            textSize = 12f
+            letterSpacing = 0.08f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(TEXT_TERTIARY)
+            includeFontPadding = false
+            setPadding((14 * density).toInt(), (18 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                isAccessibilityHeading = true
+            }
+        }
+        container.addView(header)
+    }
+
+    private fun addDivider(container: LinearLayout) {
+        val divider = View(this).apply {
+            setBackgroundColor(0xFF1E2A3D.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                maxOf(1, resources.displayMetrics.density.toInt())
+            )
+        }
+        container.addView(divider)
+    }
+
+    private fun createSwitchRow(
+        @StringRes titleRes: Int,
+        @StringRes summaryRes: Int,
+        checked: Boolean,
+        onCheckedChange: (Boolean) -> Unit
+    ): Pair<View, SwitchCompat> {
+        val density = resources.displayMetrics.density
+        val title = TextView(this).apply {
+            setText(titleRes)
+            textSize = 16f
+            setTextColor(TEXT_PRIMARY)
+            includeFontPadding = false
+        }
+        val summary = TextView(this).apply {
+            setText(summaryRes)
+            textSize = 13f
+            setTextColor(TEXT_SECONDARY)
+            setLineSpacing(0f, 1.15f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (3 * density).toInt() }
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(title)
+            addView(summary)
+        }
+        val toggle = SwitchCompat(this).apply {
+            isChecked = checked
+            contentDescription = getString(titleRes)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (12 * density).toInt() }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+            isClickable = true
+            background = resolveSelectableBackground()
+            addView(texts)
+            addView(toggle)
+            setOnClickListener { toggle.toggle() }
+        }
+        toggle.setOnCheckedChangeListener { _, isChecked -> onCheckedChange(isChecked) }
+        return row to toggle
+    }
+
+    private fun createActionRow(
+        @StringRes titleRes: Int,
+        @StringRes summaryRes: Int,
+        onClick: () -> Unit
+    ): ActionRow {
+        val density = resources.displayMetrics.density
+        val title = TextView(this).apply {
+            setText(titleRes)
+            textSize = 16f
+            setTextColor(TEXT_PRIMARY)
+            includeFontPadding = false
+        }
+        val summary = TextView(this).apply {
+            setText(summaryRes)
+            textSize = 13f
+            setTextColor(TEXT_SECONDARY)
+            setLineSpacing(0f, 1.15f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (3 * density).toInt() }
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(title)
+            addView(summary)
+        }
+        val isRtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val chevron = TextView(this).apply {
+            text = getString(if (isRtl) R.string.settings_row_chevron_rtl else R.string.settings_row_chevron)
+            textSize = 22f
+            setTextColor(TEXT_TERTIARY)
+            includeFontPadding = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (8 * density).toInt() }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((14 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+            isClickable = true
+            background = resolveSelectableBackground()
+            addView(texts)
+            addView(chevron)
+            setOnClickListener { onClick() }
+        }
+        return ActionRow(row, summary)
+    }
+
+    private fun createTextZoomRow(): View {
+        val density = resources.displayMetrics.density
+        val title = TextView(this).apply {
+            setText(R.string.settings_text_zoom_title)
+            textSize = 16f
+            setTextColor(TEXT_PRIMARY)
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val valueLabel = TextView(this).apply {
+            text = getString(R.string.settings_text_zoom_value, textZoomPercent)
+            textSize = 14f
+            setTextColor(ACCENT)
+            gravity = Gravity.END
+            includeFontPadding = false
+        }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title)
+            addView(valueLabel)
+        }
+        val steps = (MAX_TEXT_ZOOM - MIN_TEXT_ZOOM) / TEXT_ZOOM_STEP
+        val seekBar = SeekBar(this).apply {
+            max = steps
+            progress = (textZoomPercent - MIN_TEXT_ZOOM) / TEXT_ZOOM_STEP
+            contentDescription = getString(R.string.settings_text_zoom_title)
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            thumbTintList = ColorStateList.valueOf(ACCENT)
+            splitTrack = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (4 * density).toInt() }
+        }
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val percent = MIN_TEXT_ZOOM + progress * TEXT_ZOOM_STEP
+                valueLabel.text = getString(R.string.settings_text_zoom_value, percent)
+                if (fromUser) setTextZoomPercent(percent)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            addView(heading)
+            addView(seekBar)
+        }
+        return column
+    }
+
+    private fun lockGraceLabel(ms: Long): String = when (ms) {
+        0L -> getString(R.string.settings_lock_grace_immediate)
+        30_000L -> getString(R.string.settings_lock_grace_30s)
+        120_000L -> getString(R.string.settings_lock_grace_2m)
+        else -> getString(R.string.settings_lock_grace_5m)
+    }
+
+    private fun showLockGracePicker() {
+        val labels = arrayOf(
+            getString(R.string.settings_lock_grace_immediate),
+            getString(R.string.settings_lock_grace_30s),
+            getString(R.string.settings_lock_grace_2m),
+            getString(R.string.settings_lock_grace_5m)
+        )
+        val currentIndex = LOCK_GRACE_OPTIONS_MS.indexOf(lockGraceMs).takeIf { it >= 0 } ?: 1
+        showTrackedAlertDialog(
+            alertDialogBuilder()
+                .setTitle(R.string.lock_grace_dialog_title)
+                .setSingleChoiceItems(labels, currentIndex) { dialog, which ->
+                    val value = LOCK_GRACE_OPTIONS_MS.getOrElse(which) { DEFAULT_LOCK_GRACE_MS }
+                    lockGraceMs = value
+                    prefs.edit { putLong(PREF_LOCK_GRACE, value) }
+                    settingsLockGraceSummary?.text = getString(
+                        R.string.settings_lock_grace_summary,
+                        lockGraceLabel(value)
+                    )
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+        )
+    }
+
+    private fun micResetSummary(): String =
+        if (sessionMicOrigins.isEmpty()) {
+            getString(R.string.settings_mic_reset_summary_none)
+        } else {
+            getString(R.string.settings_mic_reset_summary_session)
+        }
+
+    private fun createMicResetRow(): ActionRow = createActionRow(
+        R.string.settings_mic_reset_title,
+        R.string.settings_mic_reset_summary_none
+    ) {
+        sessionMicOrigins.clear()
+        settingsMicSummary?.text = micResetSummary()
+        ShellApplication.recordEvent(this, "mic session access reset")
+        toast(R.string.msg_mic_access_reset)
+    }
+
+    private fun formatUpdateSummary(outcome: UpdateOutcome): String = when (outcome) {
+        is UpdateOutcome.Available -> {
+            if (!outcome.apkUrl.isNullOrBlank() && !outcome.sha256Url.isNullOrBlank()) {
+                getString(R.string.settings_update_install_available, outcome.tag)
+            } else {
+                getString(R.string.settings_update_available, outcome.tag)
+            }
+        }
+        is UpdateOutcome.UpToDate -> getString(R.string.settings_up_to_date, outcome.tag)
+        UpdateOutcome.Failed -> getString(R.string.settings_update_failed)
+    }
+
+    private fun openSettingsSheet() {
+        if (biometricLockEnabled && !appUnlocked) {
+            pendingOpenSettingsAfterUnlock = true
+            return
+        }
+        if (settingsDialog?.isShowing == true) return
+        val density = resources.displayMetrics.density
+        val dialog = AppCompatDialog(this, R.style.Theme_AntigravityShell_Sheet)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(
+                this@MainActivity,
+                if (amoledEnabled) R.drawable.bg_sheet_amoled else R.drawable.bg_sheet
+            )
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        settingsSheetRoot = root
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, 0, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
+        root.addView(View(this).apply {
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_sheet_handle)
+            layoutParams = LinearLayout.LayoutParams(
+                (36 * density).toInt(),
+                (4 * density).toInt()
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = (10 * density).toInt()
+            }
+        })
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((22 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+        }
+        val headerText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        headerText.addView(TextView(this).apply {
+            text = getString(R.string.settings_title)
+            textSize = 20f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(TEXT_PRIMARY)
+            includeFontPadding = false
+        })
+        headerText.addView(TextView(this).apply {
+            text = getString(R.string.settings_version_subtitle, appVersionName)
+            textSize = 12f
+            setTextColor(TEXT_TERTIARY)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (2 * density).toInt() }
+        })
+        val doneButton = TextView(this).apply {
+            text = getString(R.string.settings_done)
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(ACCENT)
+            gravity = Gravity.CENTER
+            minHeight = (40 * density).toInt()
+            minWidth = (56 * density).toInt()
+            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            background = resolveSelectableBackground(borderless = true)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dialog.dismiss() }
+        }
+        header.addView(headerText)
+        header.addView(doneButton)
+        root.addView(header)
+
+        val scroll = MaxHeightScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            maxHeight = maxOf(
+                (180 * density).toInt(),
+                resources.displayMetrics.heightPixels - (160 * density).toInt()
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((8 * density).toInt(), 0, (8 * density).toInt(), (18 * density).toInt())
+        }
+        scroll.addView(
+            content,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        addSectionHeader(content, R.string.settings_section_browsing)
+        val (desktopRow, _) = createSwitchRow(
+            R.string.settings_desktop_title,
+            R.string.settings_desktop_summary,
+            desktopSiteEnabled
+        ) { checked -> setDesktopSiteEnabled(checked) }
+        content.addView(desktopRow)
+        addDivider(content)
+        val (keepScreenRow, _) = createSwitchRow(
+            R.string.settings_keep_screen_title,
+            R.string.settings_keep_screen_summary,
+            keepScreenOnEnabled
+        ) { checked -> setKeepScreenOnEnabled(checked) }
+        content.addView(keepScreenRow)
+
+        addSectionHeader(content, R.string.settings_section_appearance)
+        val (amoledRow, _) = createSwitchRow(
+            R.string.settings_amoled_title,
+            R.string.settings_amoled_summary,
+            amoledEnabled
+        ) { checked -> setAmoledEnabled(checked) }
+        content.addView(amoledRow)
+        addDivider(content)
+        content.addView(createTextZoomRow())
+
+        addSectionHeader(content, R.string.settings_section_page)
+        val shareRow = createActionRow(
+            R.string.settings_share_page_title,
+            R.string.settings_share_page_summary
+        ) { shareCurrentPage() }
+        content.addView(shareRow.row)
+        addDivider(content)
+        val openPageRow = createActionRow(
+            R.string.settings_open_page_title,
+            R.string.settings_open_page_summary
+        ) { openCurrentPageInBrowser() }
+        content.addView(openPageRow.row)
+
+        addSectionHeader(content, R.string.settings_section_privacy)
+        val (lockRow, lockSwitch) = createSwitchRow(
+            R.string.settings_biometric_title,
+            R.string.settings_biometric_summary,
+            biometricLockEnabled
+        ) { checked ->
+            if (updatingSettingsSwitch) return@createSwitchRow
+            if (checked) requestEnableBiometricLock() else disableBiometricLock()
+        }
+        settingsLockSwitch = lockSwitch
+        content.addView(lockRow)
+        addDivider(content)
+        if (biometricLockEnabled) {
+            val graceRow = createActionRow(
+                R.string.settings_lock_grace_title,
+                R.string.settings_lock_grace_summary
+            ) { showLockGracePicker() }
+            graceRow.summary.text = getString(
+                R.string.settings_lock_grace_summary,
+                lockGraceLabel(lockGraceMs)
+            )
+            settingsLockGraceSummary = graceRow.summary
+            content.addView(graceRow.row)
+            addDivider(content)
+            val lockNowRow = createActionRow(
+                R.string.settings_lock_now_title,
+                R.string.settings_lock_now_summary
+            ) {
+                dismissSettingsSheet()
+                lockNow(promptNow = true)
+            }
+            content.addView(lockNowRow.row)
+            addDivider(content)
+        }
+        val micRow = createMicResetRow()
+        micRow.summary.text = micResetSummary()
+        settingsMicSummary = micRow.summary
+        content.addView(micRow.row)
+        addDivider(content)
+        val clearRow = createActionRow(
+            R.string.settings_clear_data_title,
+            R.string.settings_clear_data_summary
+        ) { requestClearSiteData() }
+        content.addView(clearRow.row)
+        addDivider(content)
+        val diagnosticsRow = createActionRow(
+            R.string.settings_diagnostics_title,
+            R.string.settings_diagnostics_summary
+        ) { showDiagnosticsDialog() }
+        content.addView(diagnosticsRow.row)
+        addDivider(content)
+        val clearLogsRow = createActionRow(
+            R.string.settings_clear_logs_title,
+            R.string.settings_clear_logs_summary
+        ) {
+            ShellApplication.clearHistory(this)
+            toast(R.string.msg_diag_logs_cleared)
+        }
+        content.addView(clearLogsRow.row)
+
+        addSectionHeader(content, R.string.settings_section_about)
+        val updateRow = createActionRow(
+            R.string.settings_check_updates_title,
+            R.string.settings_check_updates_summary
+        ) { }
+        updateRow.summary.text = availableUpdate()?.let { formatUpdateSummary(it) }
+            ?: latestReleaseTag?.let { getString(R.string.settings_up_to_date, it) }
+            ?: getString(R.string.settings_check_updates_summary)
+        updateRow.row.setOnClickListener {
+            val available = availableUpdate()
+            if (available != null) {
+                promptInstallUpdate(available)
+                return@setOnClickListener
+            }
+            updateRow.summary.text = getString(R.string.settings_checking_updates)
+            checkForUpdates(silent = false) { outcome ->
+                updateRow.summary.text = formatUpdateSummary(outcome)
+            }
+        }
+        content.addView(updateRow.row)
+        root.addView(scroll)
+
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            if (settingsDialog === dialog) {
+                settingsDialog = null
+                settingsSheetRoot = null
+                settingsLockSwitch = null
+                settingsLockGraceSummary = null
+                settingsMicSummary = null
+            }
+        }
+        dialog.window?.let { win ->
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+            win.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            // Set width before show() so the first frame never flashes at intrinsic wrap width
+            win.setLayout(
+                minOf(resources.displayMetrics.widthPixels, (640 * density).toInt()),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            runCatching { win.setDimAmount(0.62f) }
+            WindowInsetsControllerCompat(win, win.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
+        settingsDialog = dialog
+        dialog.show()
+    }
+
+    // ---------------------------------------------------------------------
+    // Site data & diagnostics
+    // ---------------------------------------------------------------------
+
+    private fun requestClearSiteData() {
+        if (!biometricLockEnabled) {
+            showClearSiteDataConfirm()
+            return
+        }
+        if (canUseBiometrics()) {
+            authenticateWithBiometrics(
+                R.string.clear_data_auth_title,
+                R.string.clear_data_auth_subtitle,
+                onSuccess = { showClearSiteDataConfirm() },
+                onError = { code, _ ->
+                    if (isUserCancelError(code)) return@authenticateWithBiometrics
+                    if (isDeviceSecure()) {
+                        launchDeviceCredential(CredentialAction.ClearData)
+                    } else {
+                        showClearSiteDataConfirm()
+                    }
+                }
+            )
+        } else if (isDeviceSecure()) {
+            launchDeviceCredential(CredentialAction.ClearData)
+        } else {
+            showClearSiteDataConfirm()
+        }
+    }
+
+    private fun showClearSiteDataConfirm() {
+        showTrackedAlertDialog(
+            alertDialogBuilder()
+                .setTitle(R.string.clear_data_confirm_title)
+                .setMessage(R.string.clear_data_confirm_message)
+                .setPositiveButton(R.string.action_clear) { _, _ -> clearSiteData() }
+                .setNegativeButton(android.R.string.cancel, null)
+        )
+    }
+
+    private fun clearSiteData() {
+        dismissActivePopups()
+        ShellApplication.recordEvent(this, "site data cleared")
+        runCatching { WebStorage.getInstance().deleteAllData() }
+        runCatching { WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword() }
+        runCatching { webView.clearCache(true) }
+        runCatching { webView.clearHistory() }
+        lastLoadedUrl = START_URL
+        mainFrameLoadFailed = false
+        hideOfflineOverlay()
+        stopPullToRefresh()
+        toast(R.string.msg_site_data_cleared)
+        val cookieManager = CookieManager.getInstance()
+        val reloadLanding = {
+            mainHandler.post {
+                if (!isDestroyed && ::webView.isInitialized) {
+                    webView.loadUrl(START_URL)
+                }
+            }
+        }
+        runCatching {
+            cookieManager.removeAllCookies {
+                cookieManager.flush()
+                reloadLanding()
+            }
+        }.onFailure {
+            cookieManager.flush()
+            reloadLanding()
+        }
+    }
+
+    private fun appVersionCode(): Long = runCatching {
+        packageVersionCode(packageManager.getPackageInfo(packageName, 0))
+    }.getOrDefault(0L)
+
+    private fun sanitizedCurrentUrl(): String {
+        val raw = (if (::webView.isInitialized) webView.url else null)
+            ?.takeIf { it.isNotBlank() }
+            ?: lastLoadedUrl
+        val uri = runCatching { raw.toUri() }.getOrNull() ?: return ""
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        if (scheme != "https" && scheme != "http") return ""
+        return runCatching {
+            uri.buildUpon().clearQuery().fragment(null).build().toString().take(200)
+        }.getOrDefault("")
+    }
+
+    private fun buildDiagnosticsText(): String = buildString {
+        val webViewPackage = runCatching { WebViewCompat.getCurrentWebViewPackage(this@MainActivity) }.getOrNull()
+        val webViewLabel = if (webViewPackage != null) {
+            val version = webViewPackage.versionName?.takeIf { it.isNotBlank() } ?: "?"
+            "${webViewPackage.packageName} $version"
+        } else {
+            getString(R.string.diag_not_available)
+        }
+        val features = listOf(
+            "USER_AGENT_METADATA" to WebViewFeature.USER_AGENT_METADATA,
+            "BACK_FORWARD_CACHE" to WebViewFeature.BACK_FORWARD_CACHE,
+            "HYPERLINK_CONTEXT_MENU_ITEMS" to WebViewFeature.HYPERLINK_CONTEXT_MENU_ITEMS,
+            "SAFE_BROWSING_ENABLE" to WebViewFeature.SAFE_BROWSING_ENABLE
+        ).mapNotNull { (label, feature) ->
+            if (runCatching { WebViewFeature.isFeatureSupported(feature) }.getOrDefault(false)) label else null
+        }.ifEmpty { listOf(getString(R.string.diag_none)) }.joinToString(", ")
+        appendLine(
+            getString(
+                R.string.diag_app,
+                "${getString(R.string.app_name)} $appVersionName",
+                appVersionCode()
+            )
+        )
+        appendLine(getString(R.string.diag_android, Build.VERSION.RELEASE ?: "?", Build.VERSION.SDK_INT))
+        appendLine(getString(R.string.diag_device, Build.MANUFACTURER, Build.MODEL))
+        appendLine(getString(R.string.diag_webview, webViewLabel))
+        append(getString(R.string.diag_features, features))
+        val page = sanitizedCurrentUrl()
+        if (page.isNotEmpty()) {
+            appendLine()
+            append(getString(R.string.diag_page, page))
+        }
+        appendLine()
+        appendLine()
+        appendLine(getString(R.string.diag_events_header))
+        val events = ShellApplication.readEvents(this@MainActivity)
+        if (events.isEmpty()) {
+            appendLine(getString(R.string.diag_no_events))
+        } else {
+            appendLine(events.joinToString("\n"))
+        }
+        appendLine()
+        appendLine(getString(R.string.diag_crash_header))
+        val crash = ShellApplication.readLastCrash(this@MainActivity)
+        append(if (crash.isNullOrBlank()) getString(R.string.diag_no_crash) else crash.take(4000))
+    }
+
+    private fun showDiagnosticsDialog() {
+        val text = buildDiagnosticsText()
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val body = TextView(this).apply {
+            setText(text)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(TEXT_PRIMARY)
+            setTextIsSelectable(true)
+            setLineSpacing(0f, 1.25f)
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val scroll = MaxHeightScrollView(this).apply {
+            maxHeight = (resources.displayMetrics.heightPixels * 0.55f).toInt()
+            isVerticalScrollBarEnabled = false
+            addView(
+                body,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        showTrackedAlertDialog(
+            alertDialogBuilder()
+                .setTitle(R.string.diagnostics_title)
+                .setView(scroll)
+                .setPositiveButton(R.string.action_copy) { _, _ -> copyDiagnostics(text) }
+                .setNeutralButton(R.string.action_share) { _, _ -> shareDiagnostics(text) }
+                .setNegativeButton(R.string.action_close, null)
+        )
+    }
+
+    private fun copyDiagnostics(text: String) {
+        runCatching {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText(getString(R.string.diagnostics_title), text))
+            toast(R.string.diagnostics_copied)
+        }
+    }
+
+    private fun shareDiagnostics(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.diagnostics_title))
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(send, getString(R.string.diagnostics_share_title)))
+        }.onFailure { toast(R.string.msg_no_app_for_link) }
+    }
+
     private fun applyChromeIdentitySpoof(settings: WebSettings) {
-        val rawUa = settings.userAgentString.orEmpty()
+        if (baseUserAgent.isEmpty()) {
+            baseUserAgent = settings.userAgentString.orEmpty()
+            baseUseWideViewPort = settings.useWideViewPort
+            baseLoadWithOverviewMode = settings.loadWithOverviewMode
+            baseSupportZoom = settings.supportZoom()
+            baseBuiltInZoomControls = settings.builtInZoomControls
+            baseDisplayZoomControls = settings.displayZoomControls
+        }
+        val rawUa = baseUserAgent.ifEmpty { settings.userAgentString.orEmpty() }
         val chromeMatch = CHROME_VERSION_REGEX.find(rawUa)
         val major = chromeMatch?.groupValues?.get(1) ?: "134"
         val full = chromeMatch?.let { "${it.groupValues[1]}.${it.groupValues[2]}" } ?: "134.0.0.0"
+        val desktop = desktopSiteEnabled
 
-        spoofedUa = ShellHelpers.spoofUserAgent(rawUa)
+        spoofedUa = if (desktop) ShellHelpers.desktopUserAgent(full) else ShellHelpers.spoofUserAgent(rawUa)
         settings.userAgentString = spoofedUa
+        settings.textZoom = textZoomPercent
+        settings.useWideViewPort = if (desktop) true else (baseUseWideViewPort ?: true)
+        settings.loadWithOverviewMode = if (desktop) true else (baseLoadWithOverviewMode ?: false)
+        settings.setSupportZoom(if (desktop) true else (baseSupportZoom ?: true))
+        settings.builtInZoomControls = if (desktop) true else (baseBuiltInZoomControls ?: false)
+        settings.displayZoomControls = if (desktop) false else (baseDisplayZoomControls ?: false)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
             runCatching {
@@ -1884,15 +4682,18 @@ class MainActivity : AppCompatActivity() {
                         .setFullVersion("99.0.0.0")
                         .build()
                 )
-                val metadata = UserAgentMetadata.Builder()
+                val builder = UserAgentMetadata.Builder()
                     .setBrandVersionList(brands)
-                    .setPlatform("Android")
-                    .setPlatformVersion(Build.VERSION.RELEASE)
-                    .setMobile(true)
-                    .setModel(Build.MODEL)
+                    .setMobile(!desktop)
                     .setFullVersion(full)
-                    .build()
-                WebSettingsCompat.setUserAgentMetadata(settings, metadata)
+                if (desktop) {
+                    builder.setPlatform("Linux")
+                } else {
+                    builder.setPlatform("Android")
+                    builder.setPlatformVersion(Build.VERSION.RELEASE)
+                    builder.setModel(Build.MODEL)
+                }
+                WebSettingsCompat.setUserAgentMetadata(settings, builder.build())
             }
         }
     }
@@ -1933,6 +4734,16 @@ class MainActivity : AppCompatActivity() {
             webView.onResume()
             kickWebViewDraw()
         }
+        awaitingInstallPermission?.let { pending ->
+            awaitingInstallPermission = null
+            if (!isFinishing && !isDestroyed) {
+                if (packageManager.canRequestPackageInstalls()) {
+                    startVerifiedUpdateDownload(pending)
+                } else {
+                    toast(R.string.update_permission_denied)
+                }
+            }
+        }
         // Returning to the app after waking a host or restoring connectivity: retry the error screen once
         if (offlineShown && !showingSslError) {
             mainHandler.postDelayed({
@@ -1960,8 +4771,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        activePopups.toList().forEach { dialog -> runCatching { dialog.dismiss() } }
+        dismissSettingsSheet()
+        dismissActivePopups()
+        dismissTrackedAlertDialogs()
+        runCatching { unregisterReceiver(downloadCompleteReceiver) }
+        if (screenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenOffReceiver) }
+            screenReceiverRegistered = false
+        }
+        unbindCustomTabsWarmup()
         activePopups.clear()
+        configuredPopups.clear()
+        sessionMicOrigins.clear()
+        noticeQueue.clear()
+        currentNotice = null
+        updateCallbacks.clear()
+        awaitingInstallPermission = null
+        pendingUpdateInstall = null
+        clearPendingCameraCapture()
+        if (::noticeBanner.isInitialized) noticeBanner.animate().cancel()
+        findBar?.animate()?.cancel()
         blobTransfer?.let { transfer -> abortBlobTransfer(transfer, null) }
         if (customView != null) {
             customViewCallback?.onCustomViewHidden()
@@ -1970,14 +4799,17 @@ class MainActivity : AppCompatActivity() {
         }
         filePathCallback?.let { runCatching { it.onReceiveValue(null) } }
         filePathCallback = null
-        pendingAudioPermission?.let { runCatching { it.deny() } }
+        pendingAudioPermission?.let { pending -> runCatching { pending.request.deny() } }
         pendingAudioPermission = null
+        pendingAudioConsent?.let { pending -> runCatching { pending.request.deny() } }
+        pendingAudioConsent = null
         if (::webView.isInitialized) {
             (webView.parent as? ViewGroup)?.removeView(webView)
             runCatching { webView.destroy() }
         }
         mainHandler.removeCallbacksAndMessages(null)
         ioExecutor.shutdown()
+        networkExecutor.shutdownNow()
         super.onDestroy()
     }
 }

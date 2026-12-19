@@ -1,0 +1,6 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- System dark mode (API 29+): prefer dark for WebView content while sharing the same always-dark shell colors. -->
+    <style name="Theme.AntigravityShell" parent="Base.Theme.AntigravityShell">
+        <item name="android:isLightTheme" tools:targetApi="29">false</item>
+    </style>
+</resources>

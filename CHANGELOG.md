@@ -6,10 +6,11 @@
   - Iframe/subframe navigations never leave the WebView. Automatic main-frame `http(s)` navigations (redirects, OAuth callbacks, preview/script navigations) now load in the WebView with the app's own cookies instead of launching Chrome Custom Tabs over the app.
   - Automatic non-web scheme launches are blocked; `intent://` `browser_fallback_url` URLs load in the originating WebView instead of a Custom Tab.
   - Diagnostics records every Custom Tab handoff (`custom tab opened [source] <url>`) plus automatic external navigations kept in the WebView or blocked, so any recurrence is traceable.
+- **Web content follows system light/dark theme:** `Theme.AntigravityShell` now resolves `android:isLightTheme` from the system night mode (`values/` = true, `values-night/` = false) while keeping every shell color dark. Android WebView derives `prefers-color-scheme` from that flag, so Antigravity's **Appearance → Theme → System** setting now tracks Android's light/dark setting (and updates live when the system theme changes) instead of being pinned to dark.
 - **Hide web header** (Settings → Appearance, opt-in, default off): best-effort injected CSS + `MutationObserver` that hides Antigravity's in-page `.app-brand` workspace bar (workspace switcher, search/gear/refresh/feedback/profile strip); reverted instantly when toggled off. Site redesigns may change the selector.
-- **CI fix:** added Linux and macOS `aapt2` checksums to `gradle/verification-metadata.xml` (previously generated on Windows only), restoring GitHub Actions dependency verification, the reproducible-build check, and automatic tag-release publishing.
+- **CI fix:** added Linux/macOS `aapt2` and Linux-resolved Maven metadata (`guava-parent` 33.3.1-jre POM, `junit-bom` 5.10.2 / 5.11.0-M2 `.module`) checksums to `gradle/verification-metadata.xml`, restoring GitHub Actions dependency verification, the reproducible-build check, and automatic tag-release publishing.
 - **Tests:** 22 JVM unit tests (adds a `decideNavigation` routing matrix) and 3 Espresso instrumentation smoke tests wired to an API 34 emulator workflow.
-- **APK size:** ~1.05 MB release build (1,048,814 bytes, R8-minified, about 1 MB), signed with the permanent release keystore.
+- **APK size:** ~1.05 MB release build (1,050,538 bytes, R8-minified, about 1 MB), signed with the permanent release keystore.
 
 ## 1.5.0-rc.1 (versionCode 10)
 - **RC polish:**

@@ -1,5 +1,10 @@
-<resources>
-    <style name="Theme.AntigravityShell" parent="Theme.AppCompat.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Always-dark shell palette. The Android platform's android:isLightTheme flag (which WebView
+         uses for prefers-color-scheme) is set separately in values/ and values-night/ themes.xml
+         so web content can follow the system light/dark setting without changing shell colors.
+         isLightTheme is API 29+; pre-10 Android has no system dark mode, so WebView's light default
+         matches the system. -->
+    <style name="Base.Theme.AntigravityShell" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">#0B0D12</item>
         <item name="android:colorBackground">#0B0D12</item>
         <item name="colorPrimary">#6EA8FE</item>
@@ -13,6 +18,12 @@
         <item name="android:colorEdgeEffect">#6EA8FE</item>
         <item name="alertDialogTheme">@style/Theme.AntigravityShell.Dialog</item>
         <item name="android:alertDialogTheme">@style/Theme.AntigravityShell.Dialog</item>
+    </style>
+
+    <!-- System light mode: tell WebView (and platform widgets) the app theme is light so
+         prefers-color-scheme resolves to light, matching the system appearance setting. -->
+    <style name="Theme.AntigravityShell" parent="Base.Theme.AntigravityShell">
+        <item name="android:isLightTheme" tools:targetApi="29">true</item>
     </style>
 
     <style name="Theme.AntigravityShell.Dialog" parent="Theme.AppCompat.Dialog.Alert">

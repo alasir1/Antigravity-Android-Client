@@ -1,0 +1,3 @@
+v1.5.0-rc.4 (versionCode 13)
+- Fixed pull-to-refresh hijacking upward scrolling: the web app scrolls inside an inner pane, so pull-to-refresh now tracks scroll state through an injected scroll reporter and only arms when the page is truly at the top. Scrolling back up no longer reloads the page.
+- Includes everything from rc.3: system-matched light/dark web theme with live repaint, origin-scoped Hide web header toggle, green CI, and Node 24-native GitHub Actions.

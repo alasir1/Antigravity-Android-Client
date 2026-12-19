@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0-rc.4 (versionCode 13)
+- **Pull-to-refresh no longer hijacks scrolling back up:** Antigravity's SPA scrolls inside inner panes (e.g., `.ga-content` with `overflow-y: auto`) instead of the WebView viewport, so `WebView.canScrollVertically(-1)` always reported "at top" and `SwipeRefreshLayout` intercepted every downward drag. A lightweight injected JS scroll tracker reports via a tiny `@JavascriptInterface` bridge (`setCanScrollUp`) whenever the window or any inner vertical scroll container is scrolled away from the top; `SwipeRefreshLayout.setOnChildScrollUpCallback` now blocks pull-to-refresh until every vertical scroller is actually at the top.
+  - Handles dynamically added/removed scroll containers, window/document scrolling, touch-start refreshes, and idempotent re-injection on `onPageCommitVisible`/`onPageFinished`; the bridge is exposed only to the main WebView and only toggles a boolean.
+  - Tracker script verified in headless Chrome (inner pane scroll, back to top, dynamic elements, removal cleanup, window scroll, re-injection).
+- **Includes everything from v1.5.0-rc.3:** origin-scoped Hide web header, live system light/dark repaint (`onConfigurationChanged`), green Linux CI, and Node 24-native GitHub Actions.
+
 ## 1.5.0-rc.3 (versionCode 12)
 - **Origin-scoped Hide web header:** `applyHeaderHider()` now injects CSS/`MutationObserver` strictly on `https://antigravity.google.com` (and subdomains) via `ShellHelpers.isTrustedMediaOrigin`, never inside Google or GitHub OAuth pages. Disabling still reverts anywhere it may have been injected.
 - **Live system theme repaint:** added `onConfigurationChanged()` triggering `kickWebViewDraw()` so switching Android Light ↔ Dark mode updates WebView content immediately without Activity recreation.

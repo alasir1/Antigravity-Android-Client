@@ -15,11 +15,11 @@ A lightweight, privacy-first, unofficial native Android client for [`https://ant
 
 ## Download & Install
 
-1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.3`).
-2. Download `Antigravity-Android-Client-v1.5.0-rc.3.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
+1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.4`).
+2. Download `Antigravity-Android-Client-v1.5.0-rc.4.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
 3. Sideload it on your Android device (allow *Install unknown apps* when prompted) or install via ADB:
    ```bash
-   adb install -r Antigravity-Android-Client-v1.5.0-rc.3.apk
+   adb install -r Antigravity-Android-Client-v1.5.0-rc.4.apk
    ```
 4. *(Optional)* Verify integrity against the attached `.sha256` checksum file.
 
@@ -77,7 +77,7 @@ A lightweight, privacy-first, unofficial native Android client for [`https://ant
   - **Check for updates** with inline status, dismissible update notice, and verified in-app install (SHA-256 + signing-certificate checks).
 - **Dynamic launcher shortcuts:** long-press the app icon for Share page, Open in browser, Reload fresh, and Settings; labels refresh with the current page title and usage is reported to the launcher.
 - **Old WebView warning:** on Android System WebView builds older than major 100, a dismissible bottom notice shows the detected version and offers an **Update** shortcut to the Play Store (dismissed per major version).
-- **Smart recovery:** Responsive max-`360dp` centered offline/SSL screen (adapts cleanly across portrait, landscape, split-screen, and foldables), `800 ms` debounced auto-retry on network restore, **Retry** keeps the dark overlay up until the real `https://` page commits (no Chromium error flash), pull-to-refresh (`SwipeRefreshLayout`), and **Open in browser** chooser excluding this app.
+- **Smart recovery:** Responsive max-`360dp` centered offline/SSL screen (adapts cleanly across portrait, landscape, split-screen, and foldables), `800 ms` debounced auto-retry on network restore, **Retry** keeps the dark overlay up until the real `https://` page commits (no Chromium error flash), pull-to-refresh (`SwipeRefreshLayout` — arms only when the page's window and every inner scroll pane are truly at the top, so scrolling back up never reloads), and **Open in browser** chooser excluding this app.
 - **In-page exports (`blob:` & `data:`):** `blob:` downloads stream out in base64 chunks (rejecting >256 MB before `arrayBuffer()`) and save to public `Downloads` with MIME-aware, collision-safe filenames; `data:` URLs decode natively (32 MB cap). A dismissible bottom notice then offers **Open** and **Share** for the saved file via MediaStore/FileProvider.
 - **Security & privacy:**
   - Explicit HTTPS-only `network_security_config.xml` (`cleartextTrafficPermitted="false"`).

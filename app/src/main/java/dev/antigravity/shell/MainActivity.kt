@@ -49,6 +49,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
@@ -151,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_UPDATE_LATEST_SHA_URL = "update_latest_sha_url"
         private const val PREF_UPDATE_DISMISSED_TAG = "update_dismissed_tag"
         private const val PREF_WEBVIEW_DISMISSED_MAJOR = "webview_dismissed_major"
+        private const val SCROLL_BRIDGE_NAME = "__agShellScrollBridge"
 
         private const val DEFAULT_LOCK_GRACE_MS = 30_000L
         private const val MIN_TEXT_ZOOM = 75
@@ -360,6 +362,15 @@ class MainActivity : AppCompatActivity() {
     private var findBar: View? = null
     private var findInput: EditText? = null
     private var findStatus: TextView? = null
+
+    private val scrollStateBridge = ScrollStateBridge()
+
+    // True while any vertical scroll container in the page (window or an inner SPA pane such as
+    // Antigravity's .ga-content) is scrolled away from the top. Reported by the injected tracker
+    // script so pull-to-refresh only arms at the real top of the page instead of hijacking every
+    // downward drag used to scroll back up.
+    @Volatile
+    private var webCanScrollUp = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -632,6 +643,9 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            setOnChildScrollUpCallback { _, child ->
+                webCanScrollUp || (child?.canScrollVertically(-1) == true)
+            }
             setOnRefreshListener {
                 setProgressBarVisible(false)
                 mainFrameLoadFailed = false
@@ -1415,6 +1429,9 @@ class MainActivity : AppCompatActivity() {
             applyChromeIdentitySpoof(this)
             applyModernWebKitEnhancements(this)
         }
+        if (!isPopup) {
+            runCatching { target.addJavascriptInterface(scrollStateBridge, SCROLL_BRIDGE_NAME) }
+        }
 
         runCatching { target.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true) }
         if (!isPopup) {
@@ -1478,6 +1495,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 if (!isPopup) {
                     mainFrameLoadFailed = false
+                    webCanScrollUp = false
                     if (url != null && url.startsWith("https://")) {
                         lastLoadedUrl = url
                     }
@@ -1497,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
                         hideOfflineOverlay()
                     }
                     applyHeaderHider(view, url)
+                    applyScrollTracker(view)
                     kickWebViewDraw()
                 }
             }
@@ -1512,6 +1531,7 @@ class MainActivity : AppCompatActivity() {
                     updateBackCallbackState()
                     updateDynamicShortcuts()
                     applyHeaderHider(view, url)
+                    applyScrollTracker(view)
                     kickWebViewDraw()
                 } else {
                     onBackStateChanged?.invoke()
@@ -2586,6 +2606,91 @@ class MainActivity : AppCompatActivity() {
               }
             })()
         """.trimIndent()
+    }
+
+    private fun applyScrollTracker(target: WebView) {
+        runCatching { target.evaluateJavascript(buildScrollTrackerScript(), null) }
+    }
+
+    /**
+     * Tracks whether the page (window or any inner scroll container such as Antigravity's
+     * `.ga-content`) is scrolled away from the top and reports changes through the
+     * [SCROLL_BRIDGE_NAME] bridge. Pull-to-refresh consults this flag via
+     * [SwipeRefreshLayout.setOnChildScrollUpCallback] so a downward drag used to scroll back up
+     * never arms or triggers a reload.
+     */
+    private fun buildScrollTrackerScript(): String {
+        val bridge = SCROLL_BRIDGE_NAME
+        return """
+            (function() {
+              var BRIDGE = window['$bridge'];
+              if (!BRIDGE || typeof BRIDGE.setCanScrollUp !== 'function') return;
+              var existing = window.__agShellScrollTracker;
+              if (existing && typeof existing.refresh === 'function') {
+                try { existing.refresh(); } catch (e) {}
+                return;
+              }
+              var scrolled = [];
+              var last = null;
+              function indexOfEl(el) {
+                for (var i = 0; i < scrolled.length; i++) {
+                  if (scrolled[i] === el) return i;
+                }
+                return -1;
+              }
+              function addEl(el) {
+                if (!el || el.nodeType !== 1) return;
+                if (el === document.documentElement || el === document.body) return;
+                if (indexOfEl(el) === -1) scrolled.push(el);
+              }
+              function anyScrolled() {
+                var root = document.scrollingElement || document.documentElement;
+                if ((window.scrollY || window.pageYOffset || 0) > 0) return true;
+                if (root && root.scrollTop > 0) return true;
+                if (document.body && document.body.scrollTop > 0) return true;
+                for (var i = scrolled.length - 1; i >= 0; i--) {
+                  var el = scrolled[i];
+                  if (!el || !el.isConnected) { scrolled.splice(i, 1); continue; }
+                  if (el.scrollTop > 0) return true;
+                  scrolled.splice(i, 1);
+                }
+                return false;
+              }
+              function report() {
+                var can = anyScrolled();
+                if (can === last) return;
+                last = can;
+                try { BRIDGE.setCanScrollUp(can); } catch (e) {}
+              }
+              function onScroll(ev) {
+                var target = ev && ev.target;
+                if (target && target.nodeType === 1 && target.scrollTop > 0) addEl(target);
+                report();
+              }
+              function scan() {
+                try {
+                  var nodes = document.querySelectorAll('*');
+                  for (var i = 0; i < nodes.length; i++) {
+                    if (nodes[i].scrollTop > 0) addEl(nodes[i]);
+                  }
+                } catch (e) {}
+              }
+              window.__agShellScrollTracker = { refresh: report };
+              document.addEventListener('scroll', onScroll, true);
+              window.addEventListener('scroll', report, { passive: true });
+              document.addEventListener('touchstart', report, { passive: true, capture: true });
+              document.addEventListener('touchend', report, { passive: true, capture: true });
+              scan();
+              report();
+            })()
+        """.trimIndent()
+    }
+
+    private inner class ScrollStateBridge {
+        @JavascriptInterface
+        fun setCanScrollUp(canScrollUp: Boolean) {
+            mainHandler.post { webCanScrollUp = canScrollUp }
+        }
     }
 
     private fun applyAmoledSurfaces() {

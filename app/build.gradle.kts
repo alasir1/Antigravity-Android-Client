@@ -10,8 +10,8 @@ android {
         applicationId = "dev.antigravity.shell"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.5.0-rc.3"
+        versionCode = 13
+        versionName = "1.5.0-rc.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

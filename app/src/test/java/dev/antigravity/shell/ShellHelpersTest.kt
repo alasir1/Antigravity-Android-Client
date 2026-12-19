@@ -66,6 +66,83 @@ class ShellHelpersTest {
     }
 
     @Test
+    fun decideNavigation_neverHandsIframesOrAutomaticRedirectsToCustomTabs() {
+        // Iframes never leave the WebView, even when the URL is external or the subframe was tapped
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("https", "example.com", isForMainFrame = false, hasGesture = true, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("intent", null, isForMainFrame = false, hasGesture = true, isPopup = true)
+        )
+
+        // Automatic main-frame redirects/script navigations stay in the WebView instead of popping Custom Tabs
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("https", "github.com", isForMainFrame = true, hasGesture = false, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("https", "antigravity.google", isForMainFrame = true, hasGesture = false, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("https", "example.com", isForMainFrame = true, hasGesture = false, isPopup = true)
+        )
+
+        // Real user taps on external links still open Custom Tabs / external apps
+        assertEquals(
+            ShellHelpers.NavigationRoute.EXTERNAL,
+            ShellHelpers.decideNavigation("https", "example.com", isForMainFrame = true, hasGesture = true, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.EXTERNAL,
+            ShellHelpers.decideNavigation("https", "example.com", isForMainFrame = true, hasGesture = true, isPopup = true)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.EXTERNAL,
+            ShellHelpers.decideNavigation("https", "github.com", isForMainFrame = true, hasGesture = true, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.EXTERNAL,
+            ShellHelpers.decideNavigation("mailto", null, isForMainFrame = true, hasGesture = true, isPopup = false)
+        )
+
+        // In-app hosts, GitHub popups, and WebView-native document schemes always stay inside
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("https", "antigravity.google.com", isForMainFrame = true, hasGesture = true, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("https", "github.com", isForMainFrame = true, hasGesture = true, isPopup = true)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("blob", null, isForMainFrame = true, hasGesture = false, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("data", null, isForMainFrame = true, hasGesture = false, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.WEBVIEW_ONLY,
+            ShellHelpers.decideNavigation("about", null, isForMainFrame = true, hasGesture = false, isPopup = true)
+        )
+
+        // Automatic custom-scheme launches are blocked unless the user tapped them
+        assertEquals(
+            ShellHelpers.NavigationRoute.BLOCK,
+            ShellHelpers.decideNavigation("intent", null, isForMainFrame = true, hasGesture = false, isPopup = false)
+        )
+        assertEquals(
+            ShellHelpers.NavigationRoute.BLOCK,
+            ShellHelpers.decideNavigation("mailto", null, isForMainFrame = true, hasGesture = false, isPopup = false)
+        )
+    }
+
+    @Test
     fun isTrustedMediaOrigin_allowsOnlyTheAppOrigin() {
         assertTrue(ShellHelpers.isTrustedMediaOrigin("https", "antigravity.google.com"))
         assertTrue(ShellHelpers.isTrustedMediaOrigin("HTTPS", "Antigravity.Google.com"))

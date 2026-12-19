@@ -1,0 +1,5 @@
+v1.5.0-rc.2 (versionCode 11)
+- Fixed intermittent stray Chrome Custom Tabs: they now open only for tapped external links, tapped popup links, explicit actions, and release links. Iframes and automatic redirects (OAuth callbacks, preview/script navigations) stay inside the WebView; automatic non-web scheme launches are blocked; intent fallback URLs stay in the originating WebView.
+- New Settings > Appearance > Hide web header toggle (opt-in, default off) hides the web app's in-page top bar; revert it at any time.
+- Diagnostics now records Custom Tab handoffs and kept/blocked automatic navigations for easy troubleshooting.
+- CI: added Linux and macOS aapt2 checksums so GitHub Actions builds, reproducible-build checks, and tag releases pass dependency verification.

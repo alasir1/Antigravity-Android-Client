@@ -120,6 +120,49 @@ internal object ShellHelpers {
         return normalizedHost != "github.com" && !normalizedHost.endsWith(".github.com")
     }
 
+    /** How the shell should handle a navigation raised by a WebView. */
+    enum class NavigationRoute {
+        /** Load inside the WebView that raised the request (in-app pages, frames, document schemes). */
+        WEBVIEW_ONLY,
+        /** Hand off to Chrome Custom Tabs / the system handler (only for real user taps). */
+        EXTERNAL,
+        /** Ignore an automatic non-web scheme launch with no user gesture. */
+        BLOCK
+    }
+
+    /**
+     * Navigation policy for [android.webkit.WebViewClient.shouldOverrideUrlLoading].
+     *
+     * `shouldOverrideUrlLoading` can fire for iframes and for redirects/script navigations that the
+     * user never asked for. Handing those to Custom Tabs throws Chrome's toolbar over the app at
+     * random, so only a user-tapped main-frame link may leave the WebView. Subframes always stay in
+     * the WebView; automatic http(s) navigations (OAuth redirects, preview redirects, etc.) load in
+     * the WebView so the flow stays in the app's own cookie jar; automatic non-web schemes are blocked.
+     */
+    fun decideNavigation(
+        scheme: String?,
+        host: String?,
+        isForMainFrame: Boolean,
+        hasGesture: Boolean,
+        isPopup: Boolean
+    ): NavigationRoute {
+        if (!isForMainFrame) return NavigationRoute.WEBVIEW_ONLY
+        val normalizedScheme = scheme?.lowercase(Locale.US).orEmpty()
+        if (normalizedScheme == "blob" || normalizedScheme == "data" || normalizedScheme == "about") {
+            return NavigationRoute.WEBVIEW_ONLY
+        }
+        val keepInApp = if (isPopup) {
+            isInAppUri(normalizedScheme, host)
+        } else {
+            isMainFrameInAppUri(normalizedScheme, host)
+        }
+        if (keepInApp) return NavigationRoute.WEBVIEW_ONLY
+        return when (normalizedScheme) {
+            "https", "http" -> if (hasGesture) NavigationRoute.EXTERNAL else NavigationRoute.WEBVIEW_ONLY
+            else -> if (hasGesture) NavigationRoute.EXTERNAL else NavigationRoute.BLOCK
+        }
+    }
+
     /**
      * Returns true when a page origin may use sensitive device capabilities such as the microphone.
      * Deliberately narrower than [isInAppUri]: only the app's own HTTPS origin and its subdomains,

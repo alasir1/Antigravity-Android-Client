@@ -1,13 +1,13 @@
 # Antigravity Android Client
 
 [![Build APK](https://github.com/alasir1/Antigravity-Android-Client/actions/workflows/build-apk.yml/badge.svg)](https://github.com/alasir1/Antigravity-Android-Client/actions/workflows/build-apk.yml)
+[![Latest release](https://img.shields.io/github/v/release/alasir1/Antigravity-Android-Client?include_prereleases&label=release&color=6EA8FE)](https://github.com/alasir1/Antigravity-Android-Client/releases)
+[![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 ![Android](https://img.shields.io/badge/Android-8.0%E2%80%9317%20(API%2026%E2%80%9337)-3DDC84?logo=android&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-blue)
-![Version](https://img.shields.io/badge/RC-v1.5.0--rc.1-6EA8FE)
 [![Obtainium config](https://img.shields.io/badge/Obtainium-import%20obtainium.json-6EA8FE)](obtainium.json)
 [![F-Droid metadata](https://img.shields.io/badge/F--Droid-fastlane%20metadata-3DDC84)](fastlane/metadata/android/en-US/)
 
-A lightweight, unofficial native Android client for [`https://antigravity.google.com/`](https://antigravity.google.com/) — built for **Android 8.0 (API 26) through Android 17 (API 37)** with zero persistent browser chrome, smooth dark edge-to-edge UX, Chrome Custom Tabs for external links, in-page file exports, opt-in camera capture, and a hidden chrome-free settings sheet.
+A lightweight, privacy-first, unofficial native Android client for [`https://antigravity.google.com/`](https://antigravity.google.com/) — built for **Android 8.0 (API 26) through Android 17 (API 37)** with zero persistent browser chrome, smooth dark edge-to-edge UX, Chrome Custom Tabs for external links, in-page file exports, opt-in camera capture, and a hidden chrome-free settings sheet.
 
 > **Unofficial project.** Not affiliated with or endorsed by Google.
 
@@ -15,21 +15,21 @@ A lightweight, unofficial native Android client for [`https://antigravity.google
 
 ## Download & Install
 
-1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current release candidate is `v1.5.0-rc.1`).
-2. Download `Antigravity-Android-Client-v1.5.0-rc.1.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified).
+1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.2`).
+2. Download `Antigravity-Android-Client-v1.5.0-rc.2.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
 3. Sideload it on your Android device (allow *Install unknown apps* when prompted) or install via ADB:
    ```bash
-   adb install -r Antigravity-Android-Client-v1.5.0-rc.1.apk
+   adb install -r Antigravity-Android-Client-v1.5.0-rc.2.apk
    ```
 4. *(Optional)* Verify integrity against the attached `.sha256` checksum file.
 
-> **Signing note:** Release APKs are signed with a dedicated permanent release keystore so future updates install cleanly in place. Verify integrity against the attached `.sha256` file before installing.
+> **Signing note:** Release APKs are signed with a permanent release keystore (`CN=Antigravity Android Client, O=alasir1`, certificate SHA-256 `91514eddaee811c6acda5018f4a00b5daa0248b1273b8c5eea1dcfd627742050`) so future updates install cleanly in place. Verify integrity against the attached `.sha256` file before installing.
 
 ### Obtainium / F-Droid / IzzyOnDroid Ready
 
 - **Obtainium (one-tap updates):** import [`obtainium.json`](obtainium.json) in Obtainium's Import/Export screen, or add `https://github.com/alasir1/Antigravity-Android-Client` as a GitHub source. Version tags (`v*`) automatically publish a GitHub Release with the APK and `.sha256` checksum via GitHub Actions.
 - **F-Droid / IzzyOnDroid:** source builds are reproducible with JDK 17+ and the checked-in Gradle wrapper; store metadata lives in [`fastlane/metadata/android/en-US/`](fastlane/metadata/android/en-US/).
-- **In-app update check:** **Settings → Check for updates** queries `https://api.github.com/repos/alasir1/Antigravity-Android-Client/releases/latest` (unauthenticated, no identifiers, throttled to once per 24h with a 1h retry window) and shows a dismissible notice when a newer release exists.
+- **In-app update check:** **Settings → Check for updates** queries `https://api.github.com/repos/alasir1/Antigravity-Android-Client/releases/latest` (unauthenticated, no identifiers, throttled to once per 24h with a 1h retry window) and shows a dismissible notice when a newer release exists. Prerelease candidates are intentionally excluded from `releases/latest`; install them from the Releases page.
 - **Verified in-app install:** tapping **Install** downloads the release APK and its `.apk.sha256` asset into app-specific storage, verifies SHA-256, package name, newer versionCode, and the signing certificate against the installed app, then hands the file to the system installer. `REQUEST_INSTALL_PACKAGES` is asked only for this optional flow; the release page remains the fallback.
 - **Store metadata:** fastlane images (512px icon, 1024×500 feature graphic, phone screenshots) and [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) cover F-Droid/IzzyOnDroid submission, signing, and supply-chain checks.
 
@@ -40,6 +40,12 @@ A lightweight, unofficial native Android client for [`https://antigravity.google
 | Launcher Icon | Launch Splash | Main Shell | Offline Recovery |
 | :---: | :---: | :---: | :---: |
 | <img src="docs/images/launcher-icon.png" width="180" alt="Antigravity launcher icon" /> | <img src="docs/images/splash.png" width="180" alt="Dark splash screen" /> | <img src="docs/images/welcome.png" width="180" alt="Welcome to Antigravity" /> | <img src="docs/images/offline-recovery.png" width="180" alt="Offline recovery screen" /> |
+
+| Chrome-free Settings Sheet | Diagnostics & Bug Report | Clear Site Data |
+| :---: | :---: | :---: |
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3-settings.png" width="220" alt="Chrome-free Settings bottom sheet" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4-diagnostics.png" width="220" alt="Diagnostics and bug report dialog" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5-clear-site-data.png" width="220" alt="Clear site data confirmation dialog" /> |
+
+<sub>Screenshots captured on an Android emulator.</sub>
 
 ---
 
@@ -56,12 +62,12 @@ A lightweight, unofficial native Android client for [`https://antigravity.google
 ### Highlights
 - **Fullscreen by design:** No toolbar, URL bar, or persistent header — branding appears on the launch splash (held until first content commit, 1.2s max) and the recovery screen.
 - **Custom aurora adaptive icon:** Sculpted zero-G ribbon arch with levitating core orb, subtle orbital nebula backdrop, and a dedicated single-tone monochrome silhouette.
-- **Chrome Custom Tabs for external links:** outbound non-OAuth `http(s)` links open in dark-themed Chrome Custom Tabs (`#0B0D12` toolbar/navigation bar, dark scheme), sharing the real browser's security and cookies, with a standard browser fallback. GitHub links from the main frame hand off to Custom Tabs while GitHub OAuth popups stay in-app.
+- **Chrome Custom Tabs for external links:** a user-tapped main-frame link to an external `http(s)` host opens in dark-themed Chrome Custom Tabs (`#0B0D12` toolbar/navigation bar, dark scheme), sharing the real browser's security and cookies, with a standard browser fallback. GitHub links from the main frame hand off to Custom Tabs while GitHub OAuth popups stay in-app. Iframes/subframes and automatic navigations (redirects, OAuth callbacks, script navigations) stay inside the WebView — they never pop Custom Tabs over the app.
 - **Camera & video capture for uploads (opt-in):** file inputs that explicitly accept images or videos (MIME wildcard, specific MIME type, or file extension — never catch-all or empty accept) offer a **Camera** source via `ACTION_IMAGE_CAPTURE` / `ACTION_VIDEO_CAPTURE` + `EXTRA_INITIAL_INTENTS` and a scoped `FileProvider` cache URI. Temp captures expire after 24h and are deleted on cancel or picker selection.
 - **Chrome-free Settings sheet:** open via the **Settings** launcher shortcut, `Ctrl/Cmd+,`, or `ACTION_OPEN_SETTINGS` — a dark bottom sheet with:
   - **Desktop site** toggle (desktop Linux Chrome UA + `Sec-CH-UA`, wide viewport/overview mode, pinch zoom).
   - **Keep screen on** toggle for long agent runs.
-  - **AMOLED black** (pure black surfaces, dialog/sheet variants) and **Text zoom** slider (75–150%, applied live).
+  - **AMOLED black** (pure black surfaces, dialog/sheet variants), **Text zoom** slider (75–150%, applied live), and **Hide web header** (opt-in best-effort injection that hides Antigravity's own in-page workspace bar — `.app-brand`; removes the workspace switcher/search/refresh/profile strip and can be toggled back at any time).
   - **Share page** and **Open in browser** actions, plus **find in page** (`Ctrl/Cmd+F`, live match counter, prev/next, `Esc` or Back to close).
   - **App lock** (opt-in): `BiometricPrompt` + device credential, `FLAG_SECURE` preview protection, lock grace period (Immediately / 30s / 2m / 5m), screen-off lock, **Lock now**, re-authentication before **Clear site data**, file-picker/camera/credential flows excluded from lock, and safe fallback if biometrics/screen lock are removed.
   - **Microphone access:** per-origin in-app consent (**Allow once** / **Allow for session** / **Deny**) after the OS grant, with a Settings row to reset session grants.
@@ -76,9 +82,9 @@ A lightweight, unofficial native Android client for [`https://antigravity.google
   - Explicit HTTPS-only `network_security_config.xml` (`cleartextTrafficPermitted="false"`).
   - `data_extraction_rules.xml` & `backup_rules.xml` exclude session/cookie data from cloud backups and device transfers.
   - Microphone (`RECORD_AUDIO`) is granted **only** to `https://antigravity.google.com` and its subdomains — never to OAuth popups or third-party frames.
-  - Safe outbound link handling (`CATEGORY_BROWSABLE`, blocked `file:`/`content:`/`javascript:`/`about:`, sanitized `intent://` with validated `browser_fallback_url`).
+  - Safe outbound link handling (`CATEGORY_BROWSABLE`, blocked `file:`/`content:`/`javascript:`/`about:`, sanitized `intent://` with `browser_fallback_url` loaded in the originating WebView; automatic non-web scheme launches blocked unless the user tapped them).
   - App lock optionally adds `FLAG_SECURE` so screenshots/recents previews are blocked.
-  - External `target="_blank"` popups close cleanly after handing off to the system browser.
+  - External `target="_blank"` popups opened by a tap close cleanly after handing off to Custom Tabs; redirects without a tap stay in the in-app popup WebView.
   - No ads, analytics, Firebase, or trackers. Network access is limited to `antigravity.google.com`, Google sign-in, GitHub release checks, and links you open.
 - **WebView stability:** `onRenderProcessGone` crash recovery, `setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, true)`, `BACK_FORWARD_CACHE`, `HYPERLINK_CONTEXT_MENU_ITEMS`, `SAFE_BROWSING_ENABLE`, dynamic `USER_AGENT_METADATA` (`Sec-CH-UA` aligned to live Chromium), dark native JS dialogs, fullscreen video with screen-on & back-to-exit, `Ctrl/Cmd+R` / `F5` / `Ctrl/Cmd+Shift+R` / `Ctrl/Cmd+F` / `Alt+←/→` / `Ctrl/Cmd+,` keyboard shortcuts, and dynamic launcher shortcuts.
 - **Performance & startup:** checked-in `baseline-prof.txt` merged into the release ART profile, lazy creation of notice banner / lock overlay / find bar, Custom Tabs service warm-up at idle, and byte-for-byte reproducible release builds (`dependenciesInfo` disabled so no Play-only SDK metadata block is embedded).

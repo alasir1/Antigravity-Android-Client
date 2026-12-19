@@ -1,6 +1,6 @@
 # Distribution & Release Guide
 
-Antigravity Android Client ships as a signed, R8-minified release APK (about 1.04 MB) with no trackers, Firebase, ads, or proprietary dependencies.
+Antigravity Android Client ships as a signed, R8-minified release APK (about 1.05 MB) with no trackers, Firebase, ads, or proprietary dependencies.
 
 ## Release artifacts
 
@@ -15,7 +15,7 @@ Antigravity Android Client ships as a signed, R8-minified release APK (about 1.0
 Metadata lives in [`fastlane/metadata/android/en-US/`](../fastlane/metadata/android/en-US/):
 
 - `title.txt`, `short_description.txt`, `full_description.txt`
-- `changelogs/10.txt` (must match `versionCode` in `app/build.gradle.kts`)
+- `changelogs/<versionCode>.txt` (e.g. `11.txt` for the current `versionCode = 11`; must match `app/build.gradle.kts`)
 - `images/icon.png` (512×512), `images/featureGraphic.png` (1024×500)
 - `images/phoneScreenshots/` (1080×2400 PNGs)
 

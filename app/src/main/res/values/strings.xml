@@ -60,6 +60,8 @@
     <string name="settings_amoled_summary">Use pure black backgrounds to save power on OLED screens</string>
     <string name="settings_text_zoom_title">Text zoom</string>
     <string name="settings_text_zoom_value">%1$d%%</string>
+    <string name="settings_hide_header_title">Hide web header</string>
+    <string name="settings_hide_header_summary">Hide the web app\'s top bar (workspace switcher, search, profile) — best effort</string>
     <string name="settings_section_page">This page</string>
     <string name="settings_share_page_title">Share page</string>
     <string name="settings_share_page_summary">Share the current link with another app</string>

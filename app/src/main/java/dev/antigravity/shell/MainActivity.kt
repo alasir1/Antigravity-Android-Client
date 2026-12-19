@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_LOCK_GRACE = "lock_grace_ms"
         private const val PREF_TEXT_ZOOM = "text_zoom"
         private const val PREF_AMOLED = "amoled_black"
+        private const val PREF_HIDE_WEB_HEADER = "hide_web_header"
         private const val PREF_UPDATE_LAST_SUCCESS = "update_last_success_ms"
         private const val PREF_UPDATE_LAST_ATTEMPT = "update_last_attempt_ms"
         private const val PREF_UPDATE_LATEST_TAG = "update_latest_tag"
@@ -412,6 +413,7 @@ class MainActivity : AppCompatActivity() {
     private var screenReceiverRegistered = false
     private var textZoomPercent = DEFAULT_TEXT_ZOOM
     private var amoledEnabled = false
+    private var hideWebHeaderEnabled = false
 
     private var pendingCameraCaptureUri: Uri? = null
     private var pendingCameraCaptureFile: File? = null
@@ -1268,11 +1270,11 @@ class MainActivity : AppCompatActivity() {
     private fun isInAppUri(uri: Uri): Boolean =
         ShellHelpers.isInAppUri(uri.scheme, uri.host)
 
-    private fun openExternal(uri: Uri) {
+    private fun openExternal(uri: Uri, source: String = "action", sourceView: WebView? = null) {
         val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
         when (scheme) {
             "intent" -> {
-                openSafeIntentUri(uri.toString())
+                openSafeIntentUri(uri.toString(), sourceView)
                 return
             }
             "javascript", "file", "content", "about", "blob", "data", "" -> {
@@ -1280,12 +1282,12 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
-        if ((scheme == "https" || scheme == "http") && openInCustomTab(uri)) return
+        if ((scheme == "https" || scheme == "http") && openInCustomTab(uri, source)) return
         openExternalWithView(uri)
     }
 
     /** Routes outbound web links through dark-themed Chrome Custom Tabs while preserving browser security. */
-    private fun openInCustomTab(uri: Uri): Boolean {
+    private fun openInCustomTab(uri: Uri, source: String): Boolean {
         return try {
             val darkColors = CustomTabColorSchemeParams.Builder()
                 .setToolbarColor(SURFACE_DARK)
@@ -1301,6 +1303,10 @@ class MainActivity : AppCompatActivity() {
                 .setExitAnimations(this, R.anim.popup_enter, R.anim.popup_exit)
                 .build()
             customTabsIntent.launchUrl(this, uri)
+            ShellApplication.recordEvent(
+                this,
+                "custom tab opened [$source] ${sanitizedUrlForLog(uri.toString())}"
+            )
             true
         } catch (_: ActivityNotFoundException) {
             false
@@ -1349,7 +1355,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openSafeIntentUri(rawUri: String) {
+    private fun openSafeIntentUri(rawUri: String, sourceView: WebView? = null) {
         val parsed = runCatching { Intent.parseUri(rawUri, Intent.URI_INTENT_SCHEME) }.getOrNull()
         if (parsed == null) {
             toast(R.string.msg_no_app_for_link)
@@ -1366,7 +1372,18 @@ class MainActivity : AppCompatActivity() {
             ?.let { runCatching { it.toUri() }.getOrNull() }
         val fallbackScheme = fallbackUri?.scheme?.lowercase(Locale.US)
         if (fallbackUri != null && (fallbackScheme == "https" || fallbackScheme == "http")) {
-            openExternal(fallbackUri)
+            // The fallback URL belongs to the page that raised the intent: keep it in the same
+            // WebView (like a browser would) instead of popping Chrome Custom Tabs over the app.
+            val target = sourceView ?: if (::webView.isInitialized && !isDestroyed) webView else null
+            if (target != null) {
+                ShellApplication.recordEvent(
+                    this,
+                    "intent fallback kept in WebView ${sanitizedUrlForLog(fallbackUri.toString())}"
+                )
+                target.loadUrl(fallbackUri.toString())
+            } else {
+                openExternalWithView(fallbackUri)
+            }
         } else {
             toast(R.string.msg_no_app_for_link)
         }
@@ -1409,24 +1426,52 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
-                // Keep WebView-native document schemes inside the engine (rendered exports/previews)
-                if (scheme == "blob" || scheme == "data") return false
-                // Popups keep OAuth hosts (including GitHub) in-app; main-frame GitHub links open in Custom Tabs
-                val keepInApp = if (isPopup) {
-                    isInAppUri(uri)
-                } else {
-                    ShellHelpers.isMainFrameInAppUri(uri.scheme, uri.host)
+                val route = ShellHelpers.decideNavigation(
+                    scheme = uri.scheme,
+                    host = uri.host,
+                    isForMainFrame = request.isForMainFrame,
+                    hasGesture = request.hasGesture(),
+                    isPopup = isPopup
+                )
+                when (route) {
+                    ShellHelpers.NavigationRoute.WEBVIEW_ONLY -> {
+                        val inApp = if (isPopup) {
+                            ShellHelpers.isInAppUri(uri.scheme, uri.host)
+                        } else {
+                            ShellHelpers.isMainFrameInAppUri(uri.scheme, uri.host)
+                        }
+                        if (request.isForMainFrame && !inApp && (scheme == "https" || scheme == "http")) {
+                            ShellApplication.recordEvent(
+                                this@MainActivity,
+                                "auto external nav kept in WebView${if (isPopup) " (popup)" else ""} " +
+                                    sanitizedUrlForLog(uri.toString())
+                            )
+                        }
+                        return false
+                    }
+                    ShellHelpers.NavigationRoute.BLOCK -> {
+                        ShellApplication.recordEvent(
+                            this@MainActivity,
+                            "blocked automatic ${scheme.ifEmpty { "unknown" }} navigation${if (isPopup) " (popup)" else ""}"
+                        )
+                        return true
+                    }
+                    ShellHelpers.NavigationRoute.EXTERNAL -> {
+                        // Only a user-tapped main-frame navigation reaches this branch.
+                        // Popups keep OAuth hosts (including GitHub) in-app; main-frame GitHub links open in Custom Tabs.
+                        openExternal(
+                            uri,
+                            source = if (isPopup) "popup link" else "page link",
+                            sourceView = view
+                        )
+                        // A fresh popup whose very first navigation leaves the app (target=_blank to an external site)
+                        // would otherwise stay open as a blank full-screen window; close it once handed off.
+                        if (isPopup && (view.url.isNullOrBlank() || view.url == "about:blank")) {
+                            mainHandler.post { onClose?.invoke() }
+                        }
+                        return true
+                    }
                 }
-                if (keepInApp) {
-                    return false
-                }
-                openExternal(uri)
-                // A fresh popup whose very first navigation leaves the app (target=_blank to an external site)
-                // would otherwise stay open as a blank full-screen window; close it once handed off.
-                if (isPopup && (view.url.isNullOrBlank() || view.url == "about:blank")) {
-                    mainHandler.post { onClose?.invoke() }
-                }
-                return true
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -1450,6 +1495,7 @@ class MainActivity : AppCompatActivity() {
                     if (!mainFrameLoadFailed && url != null && url.startsWith("https://")) {
                         hideOfflineOverlay()
                     }
+                    applyHeaderHider(view)
                     kickWebViewDraw()
                 }
             }
@@ -1464,6 +1510,7 @@ class MainActivity : AppCompatActivity() {
                     setProgressBarVisible(false)
                     updateBackCallbackState()
                     updateDynamicShortcuts()
+                    applyHeaderHider(view)
                     kickWebViewDraw()
                 } else {
                     onBackStateChanged?.invoke()
@@ -2384,6 +2431,7 @@ class MainActivity : AppCompatActivity() {
         textZoomPercent = prefs.getInt(PREF_TEXT_ZOOM, DEFAULT_TEXT_ZOOM)
             .coerceIn(MIN_TEXT_ZOOM, MAX_TEXT_ZOOM)
         amoledEnabled = prefs.getBoolean(PREF_AMOLED, false)
+        hideWebHeaderEnabled = prefs.getBoolean(PREF_HIDE_WEB_HEADER, false)
         latestReleaseTag = prefs.getString(PREF_UPDATE_LATEST_TAG, null)
         latestReleaseUrl = prefs.getString(PREF_UPDATE_LATEST_URL, null)
         latestReleaseApkUrl = prefs.getString(PREF_UPDATE_LATEST_APK_URL, null)
@@ -2417,6 +2465,119 @@ class MainActivity : AppCompatActivity() {
         amoledEnabled = enabled
         prefs.edit { putBoolean(PREF_AMOLED, enabled) }
         applyAmoledSurfaces()
+    }
+
+    private fun setHideWebHeaderEnabled(enabled: Boolean) {
+        if (hideWebHeaderEnabled == enabled) return
+        hideWebHeaderEnabled = enabled
+        prefs.edit { putBoolean(PREF_HIDE_WEB_HEADER, enabled) }
+        applyHeaderHiderToAllWebViews()
+    }
+
+    /**
+     * Best-effort DOM styling that hides the Antigravity web app's own top workspace bar
+     * (`.app-brand` / header ancestor). Re-applies through a MutationObserver so SPA re-renders
+     * stay hidden; disabling restores the original page immediately.
+     */
+    private fun applyHeaderHider(target: WebView) {
+        runCatching { target.evaluateJavascript(buildHeaderHiderScript(hideWebHeaderEnabled), null) }
+    }
+
+    private fun applyHeaderHiderToAllWebViews() {
+        if (::webView.isInitialized) applyHeaderHider(webView)
+        configuredPopups.forEach { popup -> applyHeaderHider(popup) }
+    }
+
+    private fun buildHeaderHiderScript(enabled: Boolean): String {
+        val flag = if (enabled) "true" else "false"
+        return """
+            (function() {
+              var STYLE_ID = '__ag_shell_hide_header_style';
+              var ATTR = 'data-ag-shell-hidden-header';
+              var MARK = '__agShellHeaderHider';
+              var enabled = $flag;
+              function unhide() {
+                try {
+                  var hidden = document.querySelectorAll('[' + ATTR + ']');
+                  for (var i = 0; i < hidden.length; i++) {
+                    hidden[i].style.removeProperty('display');
+                    hidden[i].removeAttribute(ATTR);
+                  }
+                  var style = document.getElementById(STYLE_ID);
+                  if (style) style.remove();
+                } catch (e) {}
+                var state = window[MARK];
+                if (state) {
+                  if (state.observer) state.observer.disconnect();
+                  if (state.timer) clearTimeout(state.timer);
+                  window[MARK] = null;
+                }
+              }
+              function apply() {
+                var state = window[MARK];
+                if (!state || !state.enabled) return;
+                try {
+                  var style = document.getElementById(STYLE_ID);
+                  if (!style) {
+                    style = document.createElement('style');
+                    style.id = STYLE_ID;
+                    (document.head || document.documentElement).appendChild(style);
+                  }
+                  style.textContent = 'ga-root .app-brand, .app-brand { display: none !important; }';
+                  var brand = document.querySelector('.app-brand, .app-brand-content, img.app-brand-logo, img[alt="Google Antigravity"]');
+                  if (!brand) return;
+                  var target = brand;
+                  var el = brand;
+                  for (var depth = 0; depth < 6 && el && el.parentElement; depth++) {
+                    var parent = el.parentElement;
+                    if (parent === document.body || parent === document.documentElement) break;
+                    var tag = parent.tagName;
+                    if (tag === 'GA-ROOT' || tag === 'MAIN' || parent.id === 'main-content') break;
+                    var rect = parent.getBoundingClientRect();
+                    if (rect.height > 0 && rect.height <= 140 &&
+                        rect.width >= Math.min(window.innerWidth * 0.75, 280) && rect.top <= 96) {
+                      target = parent;
+                      el = parent;
+                    } else {
+                      break;
+                    }
+                  }
+                  if (target && !target.hasAttribute(ATTR)) {
+                    target.setAttribute(ATTR, '1');
+                    target.style.setProperty('display', 'none', 'important');
+                  }
+                } catch (e) {}
+              }
+              function schedule() {
+                var state = window[MARK];
+                if (!state || !state.enabled || state.timer) return;
+                state.timer = setTimeout(function() {
+                  state.timer = 0;
+                  apply();
+                }, 80);
+              }
+              if (!enabled) {
+                unhide();
+                return;
+              }
+              var state = window[MARK];
+              if (!state) {
+                state = { enabled: true, observer: null, timer: 0 };
+                window[MARK] = state;
+              }
+              state.enabled = true;
+              if (!state.observer) {
+                try {
+                  state.observer = new MutationObserver(schedule);
+                  state.observer.observe(document.documentElement || document, { childList: true, subtree: true });
+                } catch (e) {}
+              }
+              apply();
+              if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', apply, { once: true });
+              }
+            })()
+        """.trimIndent()
     }
 
     private fun applyAmoledSurfaces() {
@@ -4327,6 +4488,13 @@ class MainActivity : AppCompatActivity() {
         content.addView(amoledRow)
         addDivider(content)
         content.addView(createTextZoomRow())
+        addDivider(content)
+        val (hideHeaderRow, _) = createSwitchRow(
+            R.string.settings_hide_header_title,
+            R.string.settings_hide_header_summary,
+            hideWebHeaderEnabled
+        ) { checked -> setHideWebHeaderEnabled(checked) }
+        content.addView(hideHeaderRow)
 
         addSectionHeader(content, R.string.settings_section_page)
         val shareRow = createActionRow(

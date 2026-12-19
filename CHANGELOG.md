@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0-rc.2 (versionCode 11)
+- **Navigation guard — fixes intermittent stray Chrome Custom Tabs during sessions:**
+  - New gesture-aware `ShellHelpers.decideNavigation` routing policy for `shouldOverrideUrlLoading`: Custom Tabs now open only for **user-tapped main-frame links**, tapped popup links, and explicit actions.
+  - Iframe/subframe navigations never leave the WebView. Automatic main-frame `http(s)` navigations (redirects, OAuth callbacks, preview/script navigations) now load in the WebView with the app's own cookies instead of launching Chrome Custom Tabs over the app.
+  - Automatic non-web scheme launches are blocked; `intent://` `browser_fallback_url` URLs load in the originating WebView instead of a Custom Tab.
+  - Diagnostics records every Custom Tab handoff (`custom tab opened [source] <url>`) plus automatic external navigations kept in the WebView or blocked, so any recurrence is traceable.
+- **Hide web header** (Settings → Appearance, opt-in, default off): best-effort injected CSS + `MutationObserver` that hides Antigravity's in-page `.app-brand` workspace bar (workspace switcher, search/gear/refresh/feedback/profile strip); reverted instantly when toggled off. Site redesigns may change the selector.
+- **CI fix:** added Linux and macOS `aapt2` checksums to `gradle/verification-metadata.xml` (previously generated on Windows only), restoring GitHub Actions dependency verification, the reproducible-build check, and automatic tag-release publishing.
+- **Tests:** 22 JVM unit tests (adds a `decideNavigation` routing matrix) and 3 Espresso instrumentation smoke tests wired to an API 34 emulator workflow.
+- **APK size:** ~1.05 MB release build (1,048,814 bytes, R8-minified, about 1 MB), signed with the permanent release keystore.
+
 ## 1.5.0-rc.1 (versionCode 10)
 - **RC polish:**
   - Fixed semver prerelease comparison in `ShellHelpers.isNewerVersion()` so RC/beta builds receive update notifications for newer RCs and final stable releases (`1.5.0-rc.1 < 1.5.0-rc.2 < 1.5.0`).
@@ -28,7 +39,7 @@
 - **Distribution readiness:** added `fastlane/metadata/android/en-US/` (title, short/full description, versionCode 10 changelog, images) and `obtainium.json` (Obtainium/GitHub source import) plus README install/update/privacy docs; bug report template now points at in-app diagnostics.
 - **Dependencies:** `androidx.browser:browser:1.10.0`, `androidx.biometric:biometric:1.4.0`; Android test stack (`androidx.test` 1.7.0 / ext:junit 1.3.0 / Espresso 3.7.0).
 - **Tests:** 21 JVM unit tests (adds SHA-256 hex, checksum parsing, desktop UA, WebView major parsing, explicit-image/video accept matching, main-frame vs popup GitHub routing, version comparison) and 3 Espresso instrumentation smoke tests (settings toggles, diagnostics content, clear-data confirmation) wired to an API 34 emulator CI workflow.
-- **APK size:** ~1.05 MB release build (1,045,342 bytes, R8-minified, about 1 MB).
+- **APK size:** ~1.05 MB release build (1,045,826 bytes, R8-minified, about 1 MB).
 
 ## 1.4.1 (versionCode 9)
 - **Fix (black screen on cold launch):** removed `OFF_SCREEN_PRERASTER` and experimental `SPECULATIVE_LOADING` (which could leave WebView's initial hardware compositor tiles blank over a black background until the window resized/rotated — verified on emulator via `uiautomator` + pixel sampling where the full DOM was loaded beneath a solid `#000000` canvas). Added `kickWebViewDraw()` on splash exit, `onPageCommitVisible`, `onPageFinished`, and `onResume()`, plus `webView.onResume()` when returning to the foreground.

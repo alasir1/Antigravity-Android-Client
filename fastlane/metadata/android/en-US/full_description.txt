@@ -2,13 +2,13 @@ Antigravity Android Client is a lightweight, unofficial fullscreen WebView shell
 
 Features:
 - Fullscreen by design: no persistent toolbar, URL bar, or wordmark. Branding appears only on the launch splash and recovery screen.
-- Chrome Custom Tabs for external links, dark themed to match the shell, with a standard browser fallback.
+- Chrome Custom Tabs for tapped external links, dark themed to match the shell, with a standard browser fallback. Iframes and automatic redirects stay inside the WebView instead of popping Custom Tabs over the app.
 - Polished offline and SSL recovery screen with retry, automatic reconnect when connectivity returns, pull-to-refresh, and Open in browser.
 - In-page file exports: blob: and data: downloads save to public Downloads with MIME-aware, collision-safe filenames and an Open / Share notice.
 - File uploads with opt-in camera capture for image and video inputs, plus multi-file selection.
 - Find in page (Ctrl/Cmd+F), Share page, and Open in browser quick actions, plus dynamic launcher shortcuts.
 - Voice input restricted to the app's own origin with per-origin Allow once / Allow for session / Deny consent.
-- Chrome-free Settings sheet (Settings launcher shortcut or Ctrl/Cmd+,): Desktop site, Keep screen on, AMOLED black, Text zoom (75-150%), Share page, Open in browser, App lock (biometric or screen lock) with lock grace period and Lock now, Microphone access reset, Clear site data, Diagnostics & bug report, Clear diagnostic logs, and Check for updates.
+- Chrome-free Settings sheet (Settings launcher shortcut or Ctrl/Cmd+,): Desktop site, Keep screen on, AMOLED black, Text zoom (75-150%), Hide web header (best effort), Share page, Open in browser, App lock (biometric or screen lock) with lock grace period and Lock now, Microphone access reset, Clear site data, Diagnostics & bug report, Clear diagnostic logs, and Check for updates.
 - Verified in-app update install: downloads the release APK and SHA-256 checksum from GitHub, verifies integrity and signing certificate, then opens the system installer (falls back to the release page).
 - Local-only crash report and event history shown in Diagnostics (copy/share); nothing is uploaded.
 - Old WebView warning banner with a Play Store update shortcut.

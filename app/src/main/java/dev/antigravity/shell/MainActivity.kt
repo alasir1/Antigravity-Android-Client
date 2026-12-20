@@ -36,6 +36,8 @@ import android.os.Looper
 import android.os.Message
 import android.os.Parcelable
 import android.os.SystemClock
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.TypedValue
@@ -1515,7 +1517,7 @@ class MainActivity : AppCompatActivity() {
                         hideOfflineOverlay()
                     }
                     applyHeaderHider(view, url)
-                    applyScrollTracker(view)
+                    applyScrollTracker(view, url)
                     kickWebViewDraw()
                 }
             }
@@ -1531,7 +1533,7 @@ class MainActivity : AppCompatActivity() {
                     updateBackCallbackState()
                     updateDynamicShortcuts()
                     applyHeaderHider(view, url)
-                    applyScrollTracker(view)
+                    applyScrollTracker(view, url)
                     kickWebViewDraw()
                 } else {
                     onBackStateChanged?.invoke()
@@ -1979,7 +1981,8 @@ class MainActivity : AppCompatActivity() {
                 download.contentDisposition,
                 download.mimeType
             )
-            val fileName = ShellHelpers.sanitizeFileName(
+            val fileName = ShellHelpers.pickRemoteFileName(
+                download.contentDisposition,
                 guessedName,
                 ShellHelpers.defaultExportName(download.mimeType, System.currentTimeMillis())
             )
@@ -1989,14 +1992,19 @@ class MainActivity : AppCompatActivity() {
                 if (cookies.isNotEmpty()) {
                     addRequestHeader("Cookie", cookies)
                 }
+                if (lastLoadedUrl.startsWith("https://")) {
+                    addRequestHeader("Referer", lastLoadedUrl)
+                }
                 addRequestHeader("User-Agent", spoofedUa.ifBlank { download.userAgent.orEmpty() })
                 setTitle(fileName)
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
             }
             getSystemService(DownloadManager::class.java)?.enqueue(request)
+            ShellApplication.recordEvent(this, "remote download started: $fileName")
             toast(getString(R.string.msg_downloading, fileName))
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            ShellApplication.recordEvent(this, "remote download failed: ${error.javaClass.simpleName}")
             toast(R.string.msg_download_failed)
         }
     }
@@ -2608,7 +2616,13 @@ class MainActivity : AppCompatActivity() {
         """.trimIndent()
     }
 
-    private fun applyScrollTracker(target: WebView) {
+    private fun applyScrollTracker(target: WebView, pageUrl: String? = target.url) {
+        // Only run the DOM scroll scanner on in-app hosts so redirected external pages aren't touched.
+        val uri = pageUrl?.let { runCatching { it.toUri() }.getOrNull() }
+        if (uri == null || !ShellHelpers.isInAppUri(uri.scheme, uri.host)) {
+            webCanScrollUp = false
+            return
+        }
         runCatching { target.evaluateJavascript(buildScrollTrackerScript(), null) }
     }
 
@@ -3594,6 +3608,42 @@ class MainActivity : AppCompatActivity() {
             .onFailure { toast(R.string.msg_no_app_for_link) }
     }
 
+    private fun copyCurrentPageLink() {
+        if (biometricLockEnabled && !appUnlocked) return
+        val url = currentPageUrl()
+        if (!url.startsWith("https://")) {
+            toast(R.string.msg_unsupported_link)
+            return
+        }
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        if (clipboard == null) {
+            toast(R.string.msg_unsupported_link)
+            return
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), url))
+        toast(R.string.msg_link_copied)
+    }
+
+    private fun printCurrentPage() {
+        if (biometricLockEnabled && !appUnlocked) return
+        if (!::webView.isInitialized) return
+        val printManager = getSystemService(PrintManager::class.java)
+        if (printManager == null) {
+            toast(R.string.msg_print_unavailable)
+            return
+        }
+        dismissSettingsSheet()
+        val rawTitle = webView.title?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
+        val jobName = ShellHelpers.sanitizeFileName(rawTitle, getString(R.string.app_name))
+        runCatching {
+            val adapter = webView.createPrintDocumentAdapter(jobName)
+            printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+            ShellApplication.recordEvent(this, "print/pdf started")
+        }.onFailure {
+            toast(R.string.msg_print_unavailable)
+        }
+    }
+
     private fun openCurrentPageInBrowser() {
         if (biometricLockEnabled && !appUnlocked) {
             pendingShortcutActionAfterUnlock = ACTION_OPEN_EXTERNAL_PAGE
@@ -4368,6 +4418,13 @@ class MainActivity : AppCompatActivity() {
             setTextColor(ACCENT)
             gravity = Gravity.END
             includeFontPadding = false
+            minHeight = (32 * density).toInt()
+            minWidth = (48 * density).toInt()
+            setPadding((8 * density).toInt(), (4 * density).toInt(), 0, (4 * density).toInt())
+            background = resolveSelectableBackground(borderless = true)
+            contentDescription = getString(R.string.settings_text_zoom_reset_cd)
+            isClickable = true
+            isFocusable = true
         }
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4398,6 +4455,13 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
+        valueLabel.setOnClickListener {
+            val defaultProgress = (DEFAULT_TEXT_ZOOM - MIN_TEXT_ZOOM) / TEXT_ZOOM_STEP
+            if (seekBar.progress != defaultProgress) {
+                seekBar.progress = defaultProgress
+                setTextZoomPercent(DEFAULT_TEXT_ZOOM)
+            }
+        }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
@@ -4464,9 +4528,16 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.settings_update_available, outcome.tag)
             }
         }
-        is UpdateOutcome.UpToDate -> getString(R.string.settings_up_to_date, outcome.tag)
+        is UpdateOutcome.UpToDate -> formatUpToDateSummary(outcome.tag)
         UpdateOutcome.Failed -> getString(R.string.settings_update_failed)
     }
+
+    private fun formatUpToDateSummary(latestTag: String): String =
+        if (ShellHelpers.isPrereleaseVersion(appVersionName) && !ShellHelpers.isNewerVersion(appVersionName, latestTag)) {
+            getString(R.string.settings_prerelease_latest_stable, latestTag)
+        } else {
+            getString(R.string.settings_up_to_date, latestTag)
+        }
 
     private fun openSettingsSheet() {
         if (biometricLockEnabled && !appUnlocked) {
@@ -4552,6 +4623,7 @@ class MainActivity : AppCompatActivity() {
         header.addView(headerText)
         header.addView(doneButton)
         root.addView(header)
+        addDivider(root)
 
         val scroll = MaxHeightScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -4615,6 +4687,18 @@ class MainActivity : AppCompatActivity() {
             R.string.settings_share_page_summary
         ) { shareCurrentPage() }
         content.addView(shareRow.row)
+        addDivider(content)
+        val copyLinkRow = createActionRow(
+            R.string.settings_copy_link_title,
+            R.string.settings_copy_link_summary
+        ) { copyCurrentPageLink() }
+        content.addView(copyLinkRow.row)
+        addDivider(content)
+        val printRow = createActionRow(
+            R.string.settings_print_page_title,
+            R.string.settings_print_page_summary
+        ) { printCurrentPage() }
+        content.addView(printRow.row)
         addDivider(content)
         val openPageRow = createActionRow(
             R.string.settings_open_page_title,
@@ -4688,7 +4772,7 @@ class MainActivity : AppCompatActivity() {
             R.string.settings_check_updates_summary
         ) { }
         updateRow.summary.text = availableUpdate()?.let { formatUpdateSummary(it) }
-            ?: latestReleaseTag?.let { getString(R.string.settings_up_to_date, it) }
+            ?: latestReleaseTag?.let { formatUpToDateSummary(it) }
             ?: getString(R.string.settings_check_updates_summary)
         updateRow.row.setOnClickListener {
             val available = availableUpdate()
@@ -4775,6 +4859,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun clearSiteData() {
         dismissActivePopups()
+        sessionMicOrigins.clear()
+        settingsMicSummary?.text = micResetSummary()
+        webCanScrollUp = false
         ShellApplication.recordEvent(this, "site data cleared")
         runCatching { WebStorage.getInstance().deleteAllData() }
         runCatching { WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword() }
@@ -4847,6 +4934,13 @@ class MainActivity : AppCompatActivity() {
         appendLine(getString(R.string.diag_device, Build.MANUFACTURER, Build.MODEL))
         appendLine(getString(R.string.diag_webview, webViewLabel))
         append(getString(R.string.diag_features, features))
+        val settingsSnapshot = "desktop=${if (desktopSiteEnabled) "on" else "off"}, " +
+            "amoled=${if (amoledEnabled) "on" else "off"}, " +
+            "zoom=$textZoomPercent%, " +
+            "header=${if (hideWebHeaderEnabled) "hidden" else "shown"}, " +
+            "lock=${if (biometricLockEnabled) "on" else "off"}"
+        appendLine()
+        append(getString(R.string.diag_settings, settingsSnapshot))
         val page = sanitizedCurrentUrl()
         if (page.isNotEmpty()) {
             appendLine()

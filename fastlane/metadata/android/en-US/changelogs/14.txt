@@ -1,0 +1,6 @@
+v1.5.0-rc.5 (versionCode 14)
+- New page utilities in Settings > This page: Copy page link and Print / save as PDF (native Android PrintManager, zero extra permissions).
+- Tap the Text zoom percentage readout (e.g. 130%) to reset instantly back to 100%.
+- Remote downloads now prefer RFC 5987 filename*= headers over URLUtil.guessFileName, attach Referer for same-origin checks, and log starts/failures in Diagnostics.
+- Security/hygiene: ScrollStateBridge tracker script now injects strictly on in-app hosts; Clear site data now also resets session mic grants and scroll state.
+- Polish: added a divider below the fixed Settings header, clarified prerelease update status ("Running prerelease · latest stable v1.4.1"), aligned subtitle to "Antigravity Android Client", and added active display/privacy toggles to Diagnostics.

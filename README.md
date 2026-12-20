@@ -15,11 +15,11 @@ A lightweight, privacy-first, unofficial native Android client for [`https://ant
 
 ## Download & Install
 
-1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.4`).
-2. Download `Antigravity-Android-Client-v1.5.0-rc.4.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
+1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.5`).
+2. Download `Antigravity-Android-Client-v1.5.0-rc.5.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
 3. Sideload it on your Android device (allow *Install unknown apps* when prompted) or install via ADB:
    ```bash
-   adb install -r Antigravity-Android-Client-v1.5.0-rc.4.apk
+   adb install -r Antigravity-Android-Client-v1.5.0-rc.5.apk
    ```
 4. *(Optional)* Verify integrity against the attached `.sha256` checksum file.
 
@@ -69,7 +69,7 @@ A lightweight, privacy-first, unofficial native Android client for [`https://ant
   - **Desktop site** toggle (desktop Linux Chrome UA + `Sec-CH-UA`, wide viewport/overview mode, pinch zoom).
   - **Keep screen on** toggle for long agent runs.
   - **AMOLED black** (pure black surfaces, dialog/sheet variants), **Text zoom** slider (75–150%, applied live), and **Hide web header** (opt-in best-effort injection that hides Antigravity's own in-page workspace bar — `.app-brand`; removes the workspace switcher/search/refresh/profile strip and can be toggled back at any time).
-  - **Share page** and **Open in browser** actions, plus **find in page** (`Ctrl/Cmd+F`, live match counter, prev/next, `Esc` or Back to close).
+  - **Share page**, **Copy page link**, **Print / save as PDF** (`PrintManager`, zero permissions), and **Open in browser** actions, plus **find in page** (`Ctrl/Cmd+F`, live match counter, prev/next, `Esc` or Back to close).
   - **App lock** (opt-in): `BiometricPrompt` + device credential, `FLAG_SECURE` preview protection, lock grace period (Immediately / 30s / 2m / 5m), screen-off lock, **Lock now**, re-authentication before **Clear site data**, file-picker/camera/credential flows excluded from lock, and safe fallback if biometrics/screen lock are removed.
   - **Microphone access:** per-origin in-app consent (**Allow once** / **Allow for session** / **Deny**) after the OS grant, with a Settings row to reset session grants.
   - **Clear site data** (cookies, WebStorage, HTTP auth, cache, history) with confirmation.

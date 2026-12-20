@@ -362,6 +362,23 @@ internal object ShellHelpers {
         return false
     }
 
+    /** Returns true when a version string is a prerelease (e.g. `1.5.0-rc.5`, `v2.0.0-beta.1`). */
+    fun isPrereleaseVersion(raw: String?): Boolean =
+        parseSemver(raw)?.prerelease?.isNotEmpty() == true
+
+    /**
+     * Picks the best filename for a remote download, preferring RFC 5987 `filename*=` from
+     * `Content-Disposition` (which Android's `URLUtil.guessFileName` mishandles) over [guessedName].
+     */
+    fun pickRemoteFileName(
+        contentDisposition: String?,
+        guessedName: String?,
+        fallback: String
+    ): String {
+        val fromHeader = fileNameFromContentDisposition(contentDisposition)
+        return sanitizeFileName(fromHeader ?: guessedName, fallback)
+    }
+
     private data class Semver(val core: List<Int>, val prerelease: List<String>)
 
     private fun parseSemver(raw: String?): Semver? {

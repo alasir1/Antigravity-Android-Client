@@ -370,4 +370,36 @@ class ShellHelpersTest {
         assertNull(ShellHelpers.parseSha256Checksum("z".repeat(64) + "  app.apk"))
         assertNull(ShellHelpers.parseSha256Checksum("${hash}0  app.apk"))
     }
+
+    @Test
+    fun isPrereleaseVersion_detectsHyphenatedSuffixes() {
+        assertTrue(ShellHelpers.isPrereleaseVersion("1.5.0-rc.5"))
+        assertTrue(ShellHelpers.isPrereleaseVersion("v2.0.0-beta.1"))
+        assertTrue(ShellHelpers.isPrereleaseVersion("1.0.0-alpha"))
+
+        assertFalse(ShellHelpers.isPrereleaseVersion("1.5.0"))
+        assertFalse(ShellHelpers.isPrereleaseVersion("v1.4.1"))
+        assertFalse(ShellHelpers.isPrereleaseVersion("nightly"))
+        assertFalse(ShellHelpers.isPrereleaseVersion(null))
+    }
+
+    @Test
+    fun pickRemoteFileName_prefersRfc5987HeaderOverGuessedName() {
+        assertEquals(
+            "quarterly summary.pdf",
+            ShellHelpers.pickRemoteFileName(
+                "attachment; filename*=UTF-8''quarterly%20summary.pdf",
+                "downloadfile.bin",
+                "fallback.pdf"
+            )
+        )
+        assertEquals(
+            "report.csv",
+            ShellHelpers.pickRemoteFileName(null, "report.csv", "fallback.csv")
+        )
+        assertEquals(
+            "fallback.bin",
+            ShellHelpers.pickRemoteFileName(null, "   ", "fallback.bin")
+        )
+    }
 }

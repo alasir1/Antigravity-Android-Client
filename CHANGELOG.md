@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0-rc.5 (versionCode 14)
+- **Copy page link & Print / Save as PDF** (`Settings → This page`): copy the current `https://` URL to clipboard or export any conversation/report/diff straight to PDF via Android's native `PrintManager` (zero extra permissions, zero new dependencies).
+- **Quick Text zoom reset:** tap the zoom percentage readout in Settings to snap back to `100%`.
+- **RFC 5987 remote downloads + `Referer`:** remote downloads now prefer `ShellHelpers.fileNameFromContentDisposition` (`filename*=UTF-8''...`) over `URLUtil.guessFileName`, send `Referer` when available, and log download starts/failures in Diagnostics.
+- **Origin-scoped scroll tracker:** `applyScrollTracker()` now runs only on in-app hosts (`ShellHelpers.isInAppUri`), resetting `webCanScrollUp` when leaving.
+- **Complete `Clear site data` reset:** now also clears `sessionMicOrigins` and `webCanScrollUp`, refreshing the mic row summary.
+- **Settings & Diagnostics polish:** added a `1dp` divider beneath the sticky Settings header so scrolled items don't clip flush against the subtitle, aligned the subtitle to `Antigravity Android Client`, clarified prerelease update status (`Running prerelease · latest stable v1.4.1`), and added a non-sensitive `Settings:` snapshot line to Diagnostics.
+- **Tests:** 24 JVM unit tests (adds `isPrereleaseVersion` and `pickRemoteFileName`).
+
 ## 1.5.0-rc.4 (versionCode 13)
 - **Pull-to-refresh no longer hijacks scrolling back up:** Antigravity's SPA scrolls inside inner panes (e.g., `.ga-content` with `overflow-y: auto`) instead of the WebView viewport, so `WebView.canScrollVertically(-1)` always reported "at top" and `SwipeRefreshLayout` intercepted every downward drag. A lightweight injected JS scroll tracker reports via a tiny `@JavascriptInterface` bridge (`setCanScrollUp`) whenever the window or any inner vertical scroll container is scrolled away from the top; `SwipeRefreshLayout.setOnChildScrollUpCallback` now blocks pull-to-refresh until every vertical scroller is actually at the top.
   - Handles dynamically added/removed scroll containers, window/document scrolling, touch-start refreshes, and idempotent re-injection on `onPageCommitVisible`/`onPageFinished`; the bridge is exposed only to the main WebView and only toggles a boolean.

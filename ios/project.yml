@@ -1,0 +1,56 @@
+name: Antigravity
+options:
+  bundleIdPrefix: dev.antigravity.shell
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+
+targets:
+  Antigravity:
+    type: application
+    platform: iOS
+    sources:
+      - path: Antigravity
+        excludes:
+          - "Info.plist"
+      - path: ../shared/web/hide-web-header.js
+        buildPhase: resources
+      - path: ../shared/web/in-app-hosts.json
+        buildPhase: resources
+    info:
+      path: Antigravity/Info.plist
+      properties:
+        CFBundleDisplayName: Antigravity
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.antigravity.shell.ios
+        PRODUCT_NAME: Antigravity
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+
+schemes:
+  Antigravity:
+    build:
+      targets:
+        Antigravity: all
+    run:
+      config: Debug
+    archive:
+      config: Release

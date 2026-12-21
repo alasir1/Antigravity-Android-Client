@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::utils::config::Color;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{
@@ -18,10 +19,14 @@ use tauri::{
 const APP_NAME: &str = "Antigravity Desktop";
 const WINDOW_LABEL: &str = "main";
 const START_URL: &str = "https://antigravity.google.com/";
+const RELEASES_URL: &str = "https://github.com/alasir1/Antigravity-Android-Client/releases";
+const REPO_URL: &str = "https://github.com/alasir1/Antigravity-Android-Client";
 const SETTINGS_FILE: &str = "settings.json";
 const HIDE_HEADER_STORAGE_KEY: &str = "__agShellHideHeader";
 const HIDE_HEADER_SCRIPT: &str = include_str!("../../../shared/web/hide-web-header.js");
 const DARK_BG: Color = Color(11, 13, 18, 255);
+const MIN_ZOOM: f64 = 0.5;
+const MAX_ZOOM: f64 = 2.5;
 
 static POPUP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -33,6 +38,49 @@ struct Settings {
 
 struct AppState {
     hide_web_header: Mutex<bool>,
+    zoom: Mutex<f64>,
+}
+
+fn focus_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn toggle_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        let visible = window.is_visible().unwrap_or(true);
+        let minimized = window.is_minimized().unwrap_or(false);
+        if visible && !minimized {
+            let _ = window.hide();
+        } else {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+fn apply_zoom(app: &AppHandle, zoom: f64) {
+    let clamped = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+    if let Ok(mut guard) = app.state::<AppState>().zoom.lock() {
+        *guard = clamped;
+    }
+    for window in app.webview_windows().values() {
+        let _ = window.set_zoom(clamped);
+    }
+}
+
+fn adjust_zoom(app: &AppHandle, delta: f64) {
+    let current = app
+        .state::<AppState>()
+        .zoom
+        .lock()
+        .map(|guard| *guard)
+        .unwrap_or(1.0);
+    apply_zoom(app, current + delta);
 }
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {
@@ -221,8 +269,20 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         Some("CmdOrCtrl+Shift+H"),
     )?;
+    let zoom_in = MenuItem::with_id(app, "zoom_in", "Zoom In", true, None::<&str>)?;
+    let zoom_out = MenuItem::with_id(app, "zoom_out", "Zoom Out", true, None::<&str>)?;
+    let zoom_reset = MenuItem::with_id(app, "zoom_reset", "Reset Zoom", true, None::<&str>)?;
     let sep_view_bottom = PredefinedMenuItem::separator(app)?;
     let fullscreen = PredefinedMenuItem::fullscreen(app, None)?;
+
+    let check_updates = MenuItem::with_id(
+        app,
+        "check_updates",
+        "Check for updates (releases page)",
+        true,
+        None::<&str>,
+    )?;
+    let open_repo = MenuItem::with_id(app, "open_repo", "Project repository", true, None::<&str>)?;
 
     let file = Submenu::with_items(app, "File", true, &[&home, &reload, &sep_file, &quit])?;
     let edit = Submenu::with_items(
@@ -248,11 +308,15 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &forward,
             &sep_view_top,
             &hide_header,
+            &zoom_in,
+            &zoom_out,
+            &zoom_reset,
             &sep_view_bottom,
             &fullscreen,
         ],
     )?;
-    Menu::with_items(app, &[&file, &edit, &view])
+    let help = Submenu::with_items(app, "Help", true, &[&check_updates, &open_repo])?;
+    Menu::with_items(app, &[&file, &edit, &view, &help])
 }
 
 fn main() {
@@ -265,6 +329,9 @@ fn main() {
         });
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
         .menu(|app| build_menu(app))
         .on_menu_event(|app, event| {
             let id: &str = event.id().as_ref();
@@ -300,6 +367,15 @@ fn main() {
                         .unwrap_or(false);
                     set_hide_web_header(app, !current);
                 }
+                "zoom_in" => adjust_zoom(app, 0.1),
+                "zoom_out" => adjust_zoom(app, -0.1),
+                "zoom_reset" => apply_zoom(app, 1.0),
+                "check_updates" => {
+                    let _ = open::that(RELEASES_URL);
+                }
+                "open_repo" => {
+                    let _ = open::that(REPO_URL);
+                }
                 _ => {}
             }
         })
@@ -307,6 +383,7 @@ fn main() {
             let settings = load_settings(app.handle());
             app.manage(AppState {
                 hide_web_header: Mutex::new(settings.hide_web_header),
+                zoom: Mutex::new(1.0),
             });
 
             let popup_app = app.handle().clone();
@@ -387,12 +464,56 @@ fn main() {
                         })
                         .build();
                         match popup {
-                            Ok(window) => NewWindowResponse::Create { window },
+                            Ok(window) => {
+                                let zoom = popup_app
+                                    .state::<AppState>()
+                                    .zoom
+                                    .lock()
+                                    .map(|guard| *guard)
+                                    .unwrap_or(1.0);
+                                let _ = window.set_zoom(zoom);
+                                NewWindowResponse::Create { window }
+                            }
                             Err(_) => NewWindowResponse::Deny,
                         }
                     }
                 })
                 .build()?;
+
+            // Tray icon: left-click toggles the main window; menu offers Show/Hide and Quit.
+            let tray_app = app.handle().clone();
+            let tray_toggle = MenuItem::with_id(
+                app,
+                "tray_toggle",
+                "Show / Hide Antigravity",
+                true,
+                None::<&str>,
+            )?;
+            let tray_quit = MenuItem::with_id(app, "tray_quit", "Quit", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&tray_toggle, &tray_quit])?;
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .tooltip(APP_NAME)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "tray_toggle" => toggle_main_window(app),
+                    "tray_quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(move |_tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        toggle_main_window(&tray_app);
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            tray_builder.build(app)?;
             Ok(())
         })
         .run(tauri::generate_context!())

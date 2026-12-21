@@ -4,9 +4,9 @@ Platform-neutral pieces shared by the Antigravity shell clients:
 
 | File | Purpose | Used by |
 | :--- | :--- | :--- |
-| `web/in-app-hosts.json` | Host allowlist, trusted app origins, and Android's main-frame GitHub exclusion. | Desktop (`desktop/src-tauri/src/policy.rs`); Android allowlist reference (`ShellHelpers.kt`). |
-| `web/hide-web-header.js` | Idempotent, reversible hiding of Antigravity's in-page `.app-brand` workspace strip. Self-gated to `https://antigravity.google.com` (and subdomains). Function expression: evaluate `(<file>)(enabled)`. | Desktop (init script + menu toggle). |
-| `web/scroll-state.js` | Reports whether the window or any inner vertical scroll pane is scrolled away from the top, through a `setCanScrollUp(boolean)` JS bridge. Function expression: evaluate `(<file>)('<bridgeName>')`. | Desktop keeps it bundled for mobile ports; Android's main WebView uses the same bridge contract (currently inlined in `MainActivity.kt`). |
+| `web/in-app-hosts.json` | Host allowlist, trusted app origins, and Android's main-frame GitHub exclusion. | Desktop (`desktop/src-tauri/src/policy.rs` parses it directly); mirrored by Android's pure-JVM `ShellHelpers.kt`. |
+| `web/hide-web-header.js` | Idempotent, reversible hiding of Antigravity's in-page `.app-brand` workspace strip. Self-gated to `https://antigravity.google.com` (and subdomains). Function expression: evaluate `(<file>)(enabled)`. | Desktop (init script + menu toggle) and Android (`MainActivity` loads it from assets packaged from `shared/web/`). |
+| `web/scroll-state.js` | Reports whether the window or any inner vertical scroll pane is scrolled away from the top, through a `setCanScrollUp(boolean)` JS bridge. Function expression: evaluate `(<file>)('<bridgeName>')`. | Android main WebView (assets + `ScrollStateBridge`); bundled contract for desktop/mobile reuse. |
 
 ## Parity notes
 

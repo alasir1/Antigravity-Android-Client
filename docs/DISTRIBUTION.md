@@ -15,7 +15,7 @@ Antigravity Android Client ships as a signed, R8-minified release APK (about 1.0
 Metadata lives in [`fastlane/metadata/android/en-US/`](../fastlane/metadata/android/en-US/):
 
 - `title.txt`, `short_description.txt`, `full_description.txt`
-- `changelogs/<versionCode>.txt` (e.g. `13.txt` for the current `versionCode = 13`; must match `app/build.gradle.kts`)
+- `changelogs/<versionCode>.txt` (e.g. `15.txt` for the current `versionCode = 15`; must match `app/build.gradle.kts`)
 - `images/icon.png` (512×512), `images/featureGraphic.png` (1024×500)
 - `images/phoneScreenshots/` (1080×2400 PNGs)
 

@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased — cross-platform preview
+## 1.5.0-rc.6 (versionCode 15)
+- **Android consumes shared/web JavaScript assets:** `app/build.gradle.kts` now packages the repo-level `shared/web/` directory as Android assets, and `MainActivity` evaluates `hide-web-header.js` and `scroll-state.js` loaded from assets instead of ~170 lines of duplicated inline JS. Android and the desktop shell now run the exact same header-hider and scroll-tracker code; the header hider remains origin-gated to `https://antigravity.google.com` and the scroll tracker remains origin-scoped.
+- **Shared docs:** `shared/README.md` and `docs/CROSS_PLATFORM.md` updated to reflect Android consumption; `in-app-hosts.json` remains mirrored by Android's pure-JVM `ShellHelpers` (no JSON parser/runtime dependency) while desktop parses it directly.
+- **Includes everything from v1.5.0-rc.5:** Copy page link, Print / Save as PDF, RFC 5987 remote downloads, quick Text zoom reset, origin-scoped scroll tracker, full Clear site data reset.
+- **APK size:** ~1.06 MB release build (1,058,283 bytes, R8-minified), signed with the permanent release keystore.
+
+## Desktop preview — v0.2.0 (`desktop-v0.2.0`)
+- **Single-instance:** launching the app again focuses/restores the existing window (`tauri-plugin-single-instance`) instead of opening a second copy.
+- **System tray:** colored aurora tray icon; left-click toggles show/hide of the main window; tray menu offers **Show / Hide Antigravity** and **Quit**.
+- **Zoom controls:** View → Zoom In / Zoom Out / Reset Zoom (50%–250%), applied to all windows and inherited by new popup windows.
+- **Help menu:** Check for updates (opens the GitHub Releases page) and Project repository.
+- Verified locally: `cargo test` 8/8, debug + release smoke test loaded `https://antigravity.google.com/` (exit 0) with tray/menu/single-instance initialized.
+
+## iOS scaffold — v0.1.0 (`ios/`)
+- **New SwiftUI + `WKWebView` source scaffold** in `ios/` (XcodeGen `project.yml`, app target `Antigravity`, simulator build verified by `ios-build.yml` on `macos-latest`).
+- **Shared cross-platform assets:** decodes `shared/web/in-app-hosts.json` from the app bundle (`Policy.swift`: allowlisted navigation, external links to Safari, unsafe schemes blocked) and bundles `shared/web/hide-web-header.js` as a `WKUserScript` (origin-gated, localStorage-backed setting, toggle in the Settings sheet).
+- **Parity MVP:** fullscreen dark `WKWebView` shell, in-place OAuth popups, allowlisted external routing, native JS alert/confirm/prompt dialogs, Settings sheet (Hide web header, Reload page, version/about).
+- **Caveats:** compiled in macOS CI only (no local Xcode on Windows); no device signing, TestFlight/App Store packaging, downloads, offline recovery, or custom icon yet. See `ios/README.md` and `docs/CROSS_PLATFORM.md`.
+
+## Desktop preview - v0.1.0 (`desktop-v0.1.0`, Tauri v2)
 - **New: Desktop shell (`desktop/`, Tauri v2 v0.1.0 preview):**
   - Chrome-free window for `https://antigravity.google.com/` using system WebViews (WebView2 / WKWebView / WebKitGTK); Windows release executable is ~3.1 MB.
   - Shared allowlist navigation policy (`shared/web/in-app-hosts.json`): in-app hosts stay in the WebView, external http(s) links open in the default browser, unsafe schemes are blocked; in-app OAuth popups open in popup Tauri windows via shared `NewWindowFeatures`.

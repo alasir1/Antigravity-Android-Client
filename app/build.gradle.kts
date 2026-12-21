@@ -10,8 +10,8 @@ android {
         applicationId = "dev.antigravity.shell"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "1.5.0-rc.5"
+        versionCode = 15
+        versionName = "1.5.0-rc.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -40,6 +40,14 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+    }
+
+    // Package the repo-level shared/web/ scripts as Android assets so desktop and Android
+    // evaluate the same JavaScript helpers (hide-web-header.js, scroll-state.js).
+    sourceSets {
+        getByName("main") {
+            assets.srcDir("../shared/web")
         }
     }
 

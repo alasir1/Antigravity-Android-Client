@@ -17,11 +17,11 @@ A lightweight, privacy-first, unofficial client for [`https://antigravity.google
 
 ## Download & Install
 
-1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.5`).
-2. Download `Antigravity-Android-Client-v1.5.0-rc.5.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
+1. Open the [**Releases page**](https://github.com/alasir1/Antigravity-Android-Client/releases) (latest stable is `v1.4.1`; current testing release candidate is `v1.5.0-rc.6`).
+2. Download `Antigravity-Android-Client-v1.5.0-rc.6.apk` (about **1.05 MB**, zero trackers). Or update from inside the app via **Settings → Check for updates → Download & install** (SHA-256 + signing-certificate verified; tracks the latest stable release, so grab prerelease RCs from the Releases page).
 3. Sideload it on your Android device (allow *Install unknown apps* when prompted) or install via ADB:
    ```bash
-   adb install -r Antigravity-Android-Client-v1.5.0-rc.5.apk
+   adb install -r Antigravity-Android-Client-v1.5.0-rc.6.apk
    ```
 4. *(Optional)* Verify integrity against the attached `.sha256` checksum file.
 
@@ -41,7 +41,8 @@ A lightweight, privacy-first, unofficial client for [`https://antigravity.google
 - **Tauri v2 desktop client** for Windows, macOS, and Linux in [`desktop/`](desktop/README.md): chrome-free window using the system WebView (WebView2 / WKWebView / WebKitGTK), ~3.1 MB release executable on Windows.
 - **Parity highlights:** shared allowlist navigation policy, in-app OAuth popups, external links in your default browser, native menu (Home, Reload, Back/Forward, Fullscreen, Edit), persistent **Hide web header** toggle (`Cmd/Ctrl+Shift+H`), and Downloads-folder exports with collision-safe filenames.
 - **Builds:** [`desktop-build.yml`](.github/workflows/desktop-build.yml) runs Rust unit tests and uploads NSIS, `.deb`/AppImage, and `.app`/`.dmg` bundles as workflow artifacts. Build locally with `cd desktop && npm ci && npm run build`; run `antigravity-desktop --smoke-test` for a hidden load check. Requires Rust stable + Node 20+.
-- **Shared shell assets:** [`shared/`](shared/README.md) holds the common host policy and JS scripts; see [`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md) for architecture, parity, and the iOS roadmap.
+- **iOS source scaffold:** [`ios/`](ios/README.md) — SwiftUI + `WKWebView` proof-of-concept using the same shared host policy and origin-gated header-hider script, with a Settings sheet and simulator build in CI (device builds need macOS/Xcode).
+- **Shared shell assets:** [`shared/`](shared/README.md) holds the common host policy and JS scripts consumed by Android and desktop; see [`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md) for architecture, parity, and the iOS roadmap.
 
 ---
 

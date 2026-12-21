@@ -1,7 +1,7 @@
 {
   "name": "antigravity-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unofficial lightweight desktop shell for Antigravity (Tauri)",
   "license": "MIT",
   "scripts": {

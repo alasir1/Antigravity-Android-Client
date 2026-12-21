@@ -1,0 +1,3 @@
+v1.5.0-rc.6 (versionCode 15)
+- Android now loads the shared Hide web header and scroll-state tracker scripts from assets packaged from shared/web/, matching the desktop shell's origin-gated code instead of duplicated inline JavaScript.
+- Includes everything from rc.5: Copy page link, Print / Save as PDF, RFC 5987 remote downloads, quick text zoom reset, origin-scoped scroll tracker, and complete Clear site data reset.

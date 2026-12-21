@@ -2,17 +2,21 @@
 
 Lightweight, unofficial cross-platform desktop shell for [`https://antigravity.google.com/`](https://antigravity.google.com/), built with **Tauri v2**. It uses the system WebView (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux), so the Windows release executable is only **~3.1 MB** before installer packaging.
 
-> **Preview status (v0.1.0):** the Android client remains the most feature-complete platform. This desktop shell is the first cross-platform step and focuses on the core chrome-free shell.
+> **Preview status (v0.2.0):** the Android client remains the most feature-complete platform. This desktop shell is the first cross-platform step and focuses on the core chrome-free shell.
 
 ## Features
 
 - **Chrome-free window:** no URL bar or persistent toolbar. The window opens directly on `https://antigravity.google.com/` with a dark `#0B0D12` background and dark native title bar.
+- **Single instance:** launching the app again focuses/restores the existing window instead of starting a second copy (`tauri-plugin-single-instance`).
+- **System tray:** left-clicking the tray icon shows/hides the main window; its menu offers **Show / Hide Antigravity** and **Quit**.
+- **Zoom controls:** **View → Zoom In / Zoom Out / Reset Zoom** (50%–250%), inherited by popup windows.
 - **Shared navigation policy:** `shared/web/in-app-hosts.json` is compiled into the app. Antigravity, Google sign-in/content, and GitHub hosts stay in the WebView; external web links open in your default browser; unsafe schemes (`javascript:`, `file:`, etc.) are blocked.
 - **In-app OAuth popups:** `window.open` / `target="_blank"` links on allowlisted hosts open a popup Tauri window that shares the WebView environment, so sign-in stays in the app's session. External popups open in the default browser.
 - **Native menu:**
   - **File:** Home, Reload (`Cmd/Ctrl+R`), Quit
   - **Edit:** Undo, Redo, Cut, Copy, Paste, Select All
-  - **View:** Back, Forward, **Hide web header** (`Cmd/Ctrl+Shift+H`), Fullscreen
+  - **View:** Back, Forward, **Hide web header** (`Cmd/Ctrl+Shift+H`), Zoom In, Zoom Out, Reset Zoom, Fullscreen
+  - **Help:** Check for updates (opens the GitHub Releases page), Project repository
 - **Hide web header (opt-in, persistent):** uses the shared origin-gated `shared/web/hide-web-header.js` script (only runs on `https://antigravity.google.com` and subdomains, never on Google/GitHub OAuth pages). The setting is stored in `settings.json` in the app config directory and mirrored into `localStorage` so reloads apply before first paint.
 - **Downloads:** saved directly into the system Downloads folder with sanitized, collision-safe filenames (`export.csv`, `export (1).csv`, ...).
 - **Privacy:** no analytics, trackers, Firebase, or remote code. No Tauri IPC commands are exposed to remote pages (`withGlobalTauri: false`).
@@ -77,8 +81,8 @@ shared/
 
 ## Known limitations / roadmap
 
-- No in-app updater yet (use GitHub Releases / CI artifacts or your package manager).
-- No app lock, diagnostics, find-in-page, system tray, or single-instance handling.
+- No signed in-app updater yet (Help → Check for updates opens the Releases page; use CI artifacts / your package manager to install).
+- No app lock, diagnostics, find-in-page, or single-window state persistence yet.
 - Popup windows use Tauri's shared `NewWindowFeatures`; behavior on Linux/WebKitGTK should be validated in real use.
 - macOS builds are unsigned in CI until Developer ID signing/notarization is configured.
-- **Next platforms:** iOS (SwiftUI + `WKWebView` or Tauri mobile, requires macOS/Xcode) and migrating Android's inlined scripts to `shared/web/`. See [`docs/CROSS_PLATFORM.md`](../docs/CROSS_PLATFORM.md).
+- **Next platforms:** iOS source scaffold lives in [`ios/`](../ios/README.md) (SwiftUI + `WKWebView`, simulator-build verified in CI; requires macOS/Xcode for device builds). See [`docs/CROSS_PLATFORM.md`](../docs/CROSS_PLATFORM.md).

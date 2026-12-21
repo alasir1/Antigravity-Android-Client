@@ -2524,96 +2524,17 @@ class MainActivity : AppCompatActivity() {
         configuredPopups.forEach { popup -> applyHeaderHider(popup) }
     }
 
+    private val sharedWebAssetCache = mutableMapOf<String, String>()
+
+    /** Loads a JS helper packaged from the repo-level shared/web/ directory (see app/build.gradle.kts). */
+    private fun loadSharedWebAsset(name: String): String =
+        sharedWebAssetCache.getOrPut(name) {
+            assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+        }
+
     private fun buildHeaderHiderScript(enabled: Boolean): String {
         val flag = if (enabled) "true" else "false"
-        return """
-            (function() {
-              var STYLE_ID = '__ag_shell_hide_header_style';
-              var ATTR = 'data-ag-shell-hidden-header';
-              var MARK = '__agShellHeaderHider';
-              var enabled = $flag;
-              function unhide() {
-                try {
-                  var hidden = document.querySelectorAll('[' + ATTR + ']');
-                  for (var i = 0; i < hidden.length; i++) {
-                    hidden[i].style.removeProperty('display');
-                    hidden[i].removeAttribute(ATTR);
-                  }
-                  var style = document.getElementById(STYLE_ID);
-                  if (style) style.remove();
-                } catch (e) {}
-                var state = window[MARK];
-                if (state) {
-                  if (state.observer) state.observer.disconnect();
-                  if (state.timer) clearTimeout(state.timer);
-                  window[MARK] = null;
-                }
-              }
-              function apply() {
-                var state = window[MARK];
-                if (!state || !state.enabled) return;
-                try {
-                  var style = document.getElementById(STYLE_ID);
-                  if (!style) {
-                    style = document.createElement('style');
-                    style.id = STYLE_ID;
-                    (document.head || document.documentElement).appendChild(style);
-                  }
-                  style.textContent = 'ga-root .app-brand, .app-brand { display: none !important; }';
-                  var brand = document.querySelector('.app-brand, .app-brand-content, img.app-brand-logo, img[alt="Google Antigravity"]');
-                  if (!brand) return;
-                  var target = brand;
-                  var el = brand;
-                  for (var depth = 0; depth < 6 && el && el.parentElement; depth++) {
-                    var parent = el.parentElement;
-                    if (parent === document.body || parent === document.documentElement) break;
-                    var tag = parent.tagName;
-                    if (tag === 'GA-ROOT' || tag === 'MAIN' || parent.id === 'main-content') break;
-                    var rect = parent.getBoundingClientRect();
-                    if (rect.height > 0 && rect.height <= 140 &&
-                        rect.width >= Math.min(window.innerWidth * 0.75, 280) && rect.top <= 96) {
-                      target = parent;
-                      el = parent;
-                    } else {
-                      break;
-                    }
-                  }
-                  if (target && !target.hasAttribute(ATTR)) {
-                    target.setAttribute(ATTR, '1');
-                    target.style.setProperty('display', 'none', 'important');
-                  }
-                } catch (e) {}
-              }
-              function schedule() {
-                var state = window[MARK];
-                if (!state || !state.enabled || state.timer) return;
-                state.timer = setTimeout(function() {
-                  state.timer = 0;
-                  apply();
-                }, 80);
-              }
-              if (!enabled) {
-                unhide();
-                return;
-              }
-              var state = window[MARK];
-              if (!state) {
-                state = { enabled: true, observer: null, timer: 0 };
-                window[MARK] = state;
-              }
-              state.enabled = true;
-              if (!state.observer) {
-                try {
-                  state.observer = new MutationObserver(schedule);
-                  state.observer.observe(document.documentElement || document, { childList: true, subtree: true });
-                } catch (e) {}
-              }
-              apply();
-              if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', apply, { once: true });
-              }
-            })()
-        """.trimIndent()
+        return "${loadSharedWebAsset("hide-web-header.js")}($flag);"
     }
 
     private fun applyScrollTracker(target: WebView, pageUrl: String? = target.url) {
@@ -2631,73 +2552,11 @@ class MainActivity : AppCompatActivity() {
      * `.ga-content`) is scrolled away from the top and reports changes through the
      * [SCROLL_BRIDGE_NAME] bridge. Pull-to-refresh consults this flag via
      * [SwipeRefreshLayout.setOnChildScrollUpCallback] so a downward drag used to scroll back up
-     * never arms or triggers a reload.
+     * never arms or triggers a reload. The script lives in shared/web/scroll-state.js.
      */
     private fun buildScrollTrackerScript(): String {
         val bridge = SCROLL_BRIDGE_NAME
-        return """
-            (function() {
-              var BRIDGE = window['$bridge'];
-              if (!BRIDGE || typeof BRIDGE.setCanScrollUp !== 'function') return;
-              var existing = window.__agShellScrollTracker;
-              if (existing && typeof existing.refresh === 'function') {
-                try { existing.refresh(); } catch (e) {}
-                return;
-              }
-              var scrolled = [];
-              var last = null;
-              function indexOfEl(el) {
-                for (var i = 0; i < scrolled.length; i++) {
-                  if (scrolled[i] === el) return i;
-                }
-                return -1;
-              }
-              function addEl(el) {
-                if (!el || el.nodeType !== 1) return;
-                if (el === document.documentElement || el === document.body) return;
-                if (indexOfEl(el) === -1) scrolled.push(el);
-              }
-              function anyScrolled() {
-                var root = document.scrollingElement || document.documentElement;
-                if ((window.scrollY || window.pageYOffset || 0) > 0) return true;
-                if (root && root.scrollTop > 0) return true;
-                if (document.body && document.body.scrollTop > 0) return true;
-                for (var i = scrolled.length - 1; i >= 0; i--) {
-                  var el = scrolled[i];
-                  if (!el || !el.isConnected) { scrolled.splice(i, 1); continue; }
-                  if (el.scrollTop > 0) return true;
-                  scrolled.splice(i, 1);
-                }
-                return false;
-              }
-              function report() {
-                var can = anyScrolled();
-                if (can === last) return;
-                last = can;
-                try { BRIDGE.setCanScrollUp(can); } catch (e) {}
-              }
-              function onScroll(ev) {
-                var target = ev && ev.target;
-                if (target && target.nodeType === 1 && target.scrollTop > 0) addEl(target);
-                report();
-              }
-              function scan() {
-                try {
-                  var nodes = document.querySelectorAll('*');
-                  for (var i = 0; i < nodes.length; i++) {
-                    if (nodes[i].scrollTop > 0) addEl(nodes[i]);
-                  }
-                } catch (e) {}
-              }
-              window.__agShellScrollTracker = { refresh: report };
-              document.addEventListener('scroll', onScroll, true);
-              window.addEventListener('scroll', report, { passive: true });
-              document.addEventListener('touchstart', report, { passive: true, capture: true });
-              document.addEventListener('touchend', report, { passive: true, capture: true });
-              scan();
-              report();
-            })()
-        """.trimIndent()
+        return "${loadSharedWebAsset("scroll-state.js")}('$bridge');"
     }
 
     private inner class ScrollStateBridge {

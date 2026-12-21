@@ -7,6 +7,7 @@
   - Native menu (Home, Reload, Back/Forward, Fullscreen, Edit clipboard actions) and persistent opt-in **Hide web header** toggle (`Cmd/Ctrl+Shift+H`) backed by `settings.json`, mirroring state into `localStorage` and using the shared origin-gated `hide-web-header.js`.
   - Downloads saved to the system Downloads folder with sanitized, collision-safe filenames; no IPC commands exposed to remote pages; dark window palette.
   - 8 Rust unit tests (`cargo test`) and a hidden `--smoke-test` mode (verified locally: release exe loaded the start URL and exited 0).
+  - Published as [**Antigravity Desktop v0.1.0 (preview)**](https://github.com/alasir1/Antigravity-Android-Client/releases/tag/desktop-v0.1.0) with Windows x64 NSIS, Linux x64 `.deb`/AppImage, and macOS arm64 `.dmg`/`.zip` assets + `.sha256` files built on CI.
 - **Shared shell assets (`shared/`):** host policy JSON, origin-gated header hider, and scroll-state tracker with documented contracts for current/future platforms. Android currently keeps inline copies; migrating it to load the shared assets is on the roadmap.
 - **CI:** new `desktop-build.yml` workflow runs Rust tests and builds Tauri bundles on Windows (NSIS), Linux (`.deb` + AppImage), and macOS (`.app` + `.dmg`), uploading artifacts.
 - **Docs:** new `docs/CROSS_PLATFORM.md` (parity matrix, shared contracts, iOS plan) and `desktop/README.md`; README is now multi-platform with a desktop preview section.

@@ -37,9 +37,10 @@ A lightweight, privacy-first, unofficial client for [`https://antigravity.google
 
 ### Desktop Shell (preview, v0.1.0)
 
+- **Download:** [**Antigravity Desktop v0.1.0 (preview)**](https://github.com/alasir1/Antigravity-Android-Client/releases/tag/desktop-v0.1.0) — Windows x64 NSIS installer (~1.1 MB), Linux x64 `.deb` (~1.6 MB) / AppImage, macOS Apple Silicon `.dmg`/`.zip` (unsigned preview), each with a matching `.sha256`.
 - **Tauri v2 desktop client** for Windows, macOS, and Linux in [`desktop/`](desktop/README.md): chrome-free window using the system WebView (WebView2 / WKWebView / WebKitGTK), ~3.1 MB release executable on Windows.
 - **Parity highlights:** shared allowlist navigation policy, in-app OAuth popups, external links in your default browser, native menu (Home, Reload, Back/Forward, Fullscreen, Edit), persistent **Hide web header** toggle (`Cmd/Ctrl+Shift+H`), and Downloads-folder exports with collision-safe filenames.
-- **Builds:** [`desktop-build.yml`](.github/workflows/desktop-build.yml) uploads NSIS, `.deb`/AppImage, and `.app`/`.dmg` bundles as workflow artifacts. Build locally with `cd desktop && npm ci && npm run build`; run `antigravity-desktop --smoke-test` for a hidden load check. Requires Rust stable + Node 20+.
+- **Builds:** [`desktop-build.yml`](.github/workflows/desktop-build.yml) runs Rust unit tests and uploads NSIS, `.deb`/AppImage, and `.app`/`.dmg` bundles as workflow artifacts. Build locally with `cd desktop && npm ci && npm run build`; run `antigravity-desktop --smoke-test` for a hidden load check. Requires Rust stable + Node 20+.
 - **Shared shell assets:** [`shared/`](shared/README.md) holds the common host policy and JS scripts; see [`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md) for architecture, parity, and the iOS roadmap.
 
 ---

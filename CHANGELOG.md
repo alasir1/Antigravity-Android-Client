@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — cross-platform preview
+- **New: Desktop shell (`desktop/`, Tauri v2 v0.1.0 preview):**
+  - Chrome-free window for `https://antigravity.google.com/` using system WebViews (WebView2 / WKWebView / WebKitGTK); Windows release executable is ~3.1 MB.
+  - Shared allowlist navigation policy (`shared/web/in-app-hosts.json`): in-app hosts stay in the WebView, external http(s) links open in the default browser, unsafe schemes are blocked; in-app OAuth popups open in popup Tauri windows via shared `NewWindowFeatures`.
+  - Native menu (Home, Reload, Back/Forward, Fullscreen, Edit clipboard actions) and persistent opt-in **Hide web header** toggle (`Cmd/Ctrl+Shift+H`) backed by `settings.json`, mirroring state into `localStorage` and using the shared origin-gated `hide-web-header.js`.
+  - Downloads saved to the system Downloads folder with sanitized, collision-safe filenames; no IPC commands exposed to remote pages; dark window palette.
+  - 8 Rust unit tests (`cargo test`) and a hidden `--smoke-test` mode (verified locally: release exe loaded the start URL and exited 0).
+- **Shared shell assets (`shared/`):** host policy JSON, origin-gated header hider, and scroll-state tracker with documented contracts for current/future platforms. Android currently keeps inline copies; migrating it to load the shared assets is on the roadmap.
+- **CI:** new `desktop-build.yml` workflow runs Rust tests and builds Tauri bundles on Windows (NSIS), Linux (`.deb` + AppImage), and macOS (`.app` + `.dmg`), uploading artifacts.
+- **Docs:** new `docs/CROSS_PLATFORM.md` (parity matrix, shared contracts, iOS plan) and `desktop/README.md`; README is now multi-platform with a desktop preview section.
+
 ## 1.5.0-rc.5 (versionCode 14)
 - **Copy page link & Print / Save as PDF** (`Settings → This page`): copy the current `https://` URL to clipboard or export any conversation/report/diff straight to PDF via Android's native `PrintManager` (zero extra permissions, zero new dependencies).
 - **Quick Text zoom reset:** tap the zoom percentage readout in Settings to snap back to `100%`.

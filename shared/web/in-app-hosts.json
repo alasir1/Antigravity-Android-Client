@@ -1,0 +1,22 @@
+{
+  "inAppHosts": [
+    "antigravity.google.com",
+    "accounts.google.com",
+    "accounts.youtube.com",
+    "gds.google.com",
+    "myaccount.google.com",
+    "github.com"
+  ],
+  "inAppSuffixes": [
+    ".google.com",
+    ".googleusercontent.com",
+    ".github.com"
+  ],
+  "mainFrameExcludedHosts": [
+    "github.com",
+    ".github.com"
+  ],
+  "trustedAppHosts": [
+    "antigravity.google.com"
+  ]
+}

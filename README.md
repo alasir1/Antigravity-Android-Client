@@ -1,13 +1,15 @@
-# Antigravity Android Client
+# Antigravity Client
 
 [![Build APK](https://github.com/alasir1/Antigravity-Android-Client/actions/workflows/build-apk.yml/badge.svg)](https://github.com/alasir1/Antigravity-Android-Client/actions/workflows/build-apk.yml)
+[![Build Desktop](https://github.com/alasir1/Antigravity-Android-Client/actions/workflows/desktop-build.yml/badge.svg)](https://github.com/alasir1/Antigravity-Android-Client/actions/workflows/desktop-build.yml)
 [![Latest release](https://img.shields.io/github/v/release/alasir1/Antigravity-Android-Client?include_prereleases&label=release&color=6EA8FE)](https://github.com/alasir1/Antigravity-Android-Client/releases)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 ![Android](https://img.shields.io/badge/Android-8.0%E2%80%9317%20(API%2026%E2%80%9337)-3DDC84?logo=android&logoColor=white)
+![Desktop](https://img.shields.io/badge/Desktop-Tauri%20v2%20preview-24C8DB)
 [![Obtainium config](https://img.shields.io/badge/Obtainium-import%20obtainium.json-6EA8FE)](obtainium.json)
 [![F-Droid metadata](https://img.shields.io/badge/F--Droid-fastlane%20metadata-3DDC84)](fastlane/metadata/android/en-US/)
 
-A lightweight, privacy-first, unofficial native Android client for [`https://antigravity.google.com/`](https://antigravity.google.com/) — built for **Android 8.0 (API 26) through Android 17 (API 37)** with zero persistent browser chrome, smooth dark edge-to-edge UX, Chrome Custom Tabs for external links, in-page file exports, opt-in camera capture, and a hidden chrome-free settings sheet.
+A lightweight, privacy-first, unofficial client for [`https://antigravity.google.com/`](https://antigravity.google.com/) — a native **Android** shell for **Android 8.0 (API 26) through Android 17 (API 37)** with zero persistent browser chrome, smooth dark edge-to-edge UX, Chrome Custom Tabs for external links, in-page file exports, opt-in camera capture, and a hidden chrome-free settings sheet, plus a cross-platform **desktop** shell (Windows/macOS/Linux, Tauri v2 preview) in [`desktop/`](desktop/README.md).
 
 > **Unofficial project.** Not affiliated with or endorsed by Google.
 
@@ -32,6 +34,13 @@ A lightweight, privacy-first, unofficial native Android client for [`https://ant
 - **In-app update check:** **Settings → Check for updates** queries `https://api.github.com/repos/alasir1/Antigravity-Android-Client/releases/latest` (unauthenticated, no identifiers, throttled to once per 24h with a 1h retry window) and shows a dismissible notice when a newer release exists. Prerelease candidates are intentionally excluded from `releases/latest`; install them from the Releases page.
 - **Verified in-app install:** tapping **Install** downloads the release APK and its `.apk.sha256` asset into app-specific storage, verifies SHA-256, package name, newer versionCode, and the signing certificate against the installed app, then hands the file to the system installer. `REQUEST_INSTALL_PACKAGES` is asked only for this optional flow; the release page remains the fallback.
 - **Store metadata:** fastlane images (512px icon, 1024×500 feature graphic, phone screenshots) and [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) cover F-Droid/IzzyOnDroid submission, signing, and supply-chain checks.
+
+### Desktop Shell (preview, v0.1.0)
+
+- **Tauri v2 desktop client** for Windows, macOS, and Linux in [`desktop/`](desktop/README.md): chrome-free window using the system WebView (WebView2 / WKWebView / WebKitGTK), ~3.1 MB release executable on Windows.
+- **Parity highlights:** shared allowlist navigation policy, in-app OAuth popups, external links in your default browser, native menu (Home, Reload, Back/Forward, Fullscreen, Edit), persistent **Hide web header** toggle (`Cmd/Ctrl+Shift+H`), and Downloads-folder exports with collision-safe filenames.
+- **Builds:** [`desktop-build.yml`](.github/workflows/desktop-build.yml) uploads NSIS, `.deb`/AppImage, and `.app`/`.dmg` bundles as workflow artifacts. Build locally with `cd desktop && npm ci && npm run build`; run `antigravity-desktop --smoke-test` for a hidden load check. Requires Rust stable + Node 20+.
+- **Shared shell assets:** [`shared/`](shared/README.md) holds the common host policy and JS scripts; see [`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md) for architecture, parity, and the iOS roadmap.
 
 ---
 
@@ -152,6 +161,7 @@ Omit `KEYSTORE_PATH` to sign with the local debug keystore for quick sideloading
 - Pushing to `main` or opening a PR runs unit tests, `lintRelease`, builds the release APK, rebuilds from clean to verify byte-for-byte reproducibility, and uploads the APK + `.sha256` as a workflow artifact.
 - Pushing a version tag (`v*`, e.g. `git tag v1.5.0 && git push --tags`) automatically publishes a **GitHub Release** with the APK and checksum attached.
 - `gradle-wrapper-validation.yml` verifies the wrapper jar, `instrumented-tests.yml` runs the Espresso smoke tests on an API 34 emulator, actions are pinned to full SHAs, and Dependabot keeps dependencies fresh.
+- `desktop-build.yml` runs Rust unit tests and builds Tauri desktop bundles on Windows, Linux, and macOS, uploading them as workflow artifacts.
 - Configure `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` under **Settings → Secrets and variables → Actions** to sign CI builds with a permanent release key.
 
 ---
@@ -159,6 +169,9 @@ Omit `KEYSTORE_PATH` to sign with the local debug keystore for quick sideloading
 ## Changelog & License
 
 - Release history: [CHANGELOG.md](CHANGELOG.md)
+- Desktop shell (preview): [desktop/README.md](desktop/README.md)
+- Cross-platform architecture & roadmap: [docs/CROSS_PLATFORM.md](docs/CROSS_PLATFORM.md)
+- Shared shell assets: [shared/README.md](shared/README.md)
 - Obtainium config: [obtainium.json](obtainium.json)
 - F-Droid metadata: [fastlane/metadata/android/en-US](fastlane/metadata/android/en-US)
 - Distribution & signing guide: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)
